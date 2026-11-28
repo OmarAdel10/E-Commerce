@@ -254,6 +254,33 @@ export function resolveCodDepositQualifyingMerchandiseMinor(
     return resolveCodDepositQualifyingMerchandise(input).minor;
 }
 
+/** What a quote knows about the order's cash on delivery. */
+export interface ManualCodDepositApplicability {
+    /** The store switched the manual deposit on. */
+    codDepositEnabled: boolean;
+    /** The fulfilment hands the order over where cash is accepted. */
+    allowsCashOnDelivery: boolean;
+    /** Gift cards pay what is left, so the order carries no deposit terms. */
+    giftCardsApplied: boolean;
+    /** What stops cash on delivery in the order's payment country, or null. */
+    codCountryIssue: string | null;
+}
+
+/**
+ * Whether a quote may carry manual COD deposit terms.
+ *
+ * A quote for a country cash on delivery does not serve carries no deposit
+ * terms: the order cannot pay cash on delivery at all, so the deposit basis is
+ * not read for it either, and a pricing inconsistency in the deposit policy
+ * cannot fail a quote that never pays by cash.
+ */
+export function manualCodDepositApplies(input: ManualCodDepositApplicability): boolean {
+    return input.codDepositEnabled
+        && input.allowsCashOnDelivery
+        && !input.giftCardsApplied
+        && input.codCountryIssue === null;
+}
+
 /**
  * The qualifying merchandise, read only when a store's manual deposit is
  * switched on.

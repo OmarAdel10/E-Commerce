@@ -40,6 +40,7 @@ import {
     resolveCartPaymentMethods,
     resolveDeferredPaymentEligibility,
     resolveManualCodDeposit,
+    manualCodDepositApplies,
     resolveCodDepositQualifyingMerchandiseWhenApplicable,
     storefrontLinePropertiesHashes,
     validateStorefrontDeliveryPreflight,
@@ -391,12 +392,23 @@ app.openapi(taxQuoteRoute, async (c) => {
   const productPolicyById = new Map(
     cartValidation.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
   );
+  // The country the order is handed over in: the delivery's, else the store's.
+  const paymentCountry = paymentCountryOf(
+    delivery.fulfilment,
+    delivery.address?.countryCode,
+    pricing.storeCountryCode,
+  );
   // The deposit basis is read only for an order that can pay cash on
   // delivery: an order that cannot never carries deposit terms, so a
   // pricing inconsistency in the deposit policy must not fail its quote.
-  const codDepositApplies = checkoutSettings.codDepositEnabled === true
-    && delivery.fulfilment.allowsCashOnDelivery
-    && !giftCardsApplied;
+  // A country cash on delivery does not serve is such an order: the method
+  // is not offered, so the order carries no deposit terms either.
+  const codDepositApplies = manualCodDepositApplies({
+    codDepositEnabled: checkoutSettings.codDepositEnabled === true,
+    allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
+    giftCardsApplied,
+    codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+  });
   const qualifyingMerchandiseMinor = resolveCodDepositQualifyingMerchandiseWhenApplicable(
     codDepositApplies,
     {
@@ -435,7 +447,7 @@ app.openapi(taxQuoteRoute, async (c) => {
       delivery.fulfilment,
       // A method that doesn't serve the country the order is handed over in
       // (the delivery's, else the store's) is not offered (cash on delivery: Bangladesh).
-      paymentCountryOf(delivery.fulfilment, delivery.address?.countryCode, pricing.storeCountryCode),
+      paymentCountry,
       paymentProviders,
       // A gateway that can't charge the order's currency is not offered.
       quote.currencyCode,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveManualCodDeposit, resolveCodDepositQualifyingValue, resolveCodDepositQualifyingMerchandise, resolveCodDepositQualifyingMerchandiseMinor, resolveCodDepositQualifyingMerchandiseWhenApplicable, resolveProductDepositPolicy } from "./manual-cod-deposit";
+import { resolveManualCodDeposit, resolveCodDepositQualifyingValue, resolveCodDepositQualifyingMerchandise, resolveCodDepositQualifyingMerchandiseMinor, resolveCodDepositQualifyingMerchandiseWhenApplicable, resolveProductDepositPolicy, manualCodDepositApplies } from "./manual-cod-deposit";
 import type { CheckoutFlowSettings } from "../settings";
 import type { PricingCurrency } from "@scalius/shared/currency-policy";
 import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, COD_PAYMENT_METHOD, type PaymentProviders } from "../payments";
@@ -959,6 +959,43 @@ describe("resolveCodDepositQualifyingMerchandiseWhenApplicable", () => {
       globalDefaultProductPolicy: "all",
     });
     expect(result).toEqual({ minor: 10000, productIds: ["prod_required"] });
+  });
+});
+
+describe("manualCodDepositApplies", () => {
+  // An order that can pay cash on delivery in a country cash on delivery
+  // serves: the quote carries deposit terms and reads the deposit basis.
+  const applies = {
+    codDepositEnabled: true,
+    allowsCashOnDelivery: true,
+    giftCardsApplied: false,
+    codCountryIssue: null,
+  };
+
+  it("carries deposit terms for an order that can pay cash on delivery", () => {
+    expect(manualCodDepositApplies(applies)).toBe(true);
+  });
+
+  it("carries no deposit terms when the store switched the deposit off", () => {
+    expect(manualCodDepositApplies({ ...applies, codDepositEnabled: false })).toBe(false);
+  });
+
+  it("carries no deposit terms when the fulfilment takes no cash", () => {
+    expect(manualCodDepositApplies({ ...applies, allowsCashOnDelivery: false })).toBe(false);
+  });
+
+  it("carries no deposit terms when gift cards pay the order", () => {
+    expect(manualCodDepositApplies({ ...applies, giftCardsApplied: true })).toBe(false);
+  });
+
+  it("carries no deposit terms in a country cash on delivery does not serve", () => {
+    // The order cannot pay cash on delivery at all, so the quote reads no
+    // deposit basis: a pricing inconsistency in the deposit policy cannot
+    // fail a quote that never pays by cash.
+    expect(manualCodDepositApplies({
+      ...applies,
+      codCountryIssue: "Cash on delivery isn't available for this delivery country. Choose an online payment method.",
+    })).toBe(false);
   });
 });
 
