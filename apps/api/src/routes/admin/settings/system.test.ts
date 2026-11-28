@@ -50,6 +50,9 @@ describe("admin settings system", () => {
     expect(json.success).toBe(true);
     expect(json.data).toHaveProperty("checkoutMode");
     expect(json.data).toHaveProperty("revision");
+    // The global default product policy comes back with the settings, so the
+    // dashboard reads the stored choice instead of assuming the default.
+    expect(json.data.codDepositDefaultProductPolicy).toBe("all");
   });
 
   it("PUT /checkout-flow rejects mismatched expectedRevision with 409", async () => {
