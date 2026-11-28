@@ -204,7 +204,7 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
           next,
           baseline,
           start,
-          { hasOptions: product.hasOptions, decimalPlaces },
+          { hasOptions: product.hasOptions, decimalPlaces, salePrice },
           {
             readRow: (id) => freshBulkProduct(id),
             writeBase: async (id, currentRevision, patch) => (await apiData(patchApiV1AdminProductsByIdSectionsBySection({
@@ -228,7 +228,11 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
             ...current,
             [product.id]: { draft: progress.acknowledged, revision: progress.revision },
           })),
-          { rowFailed: t("bulkEditRowFailed"), weightChanged: t("bulkEditWeightChanged") },
+          {
+            rowFailed: t("bulkEditRowFailed"),
+            weightChanged: t("bulkEditWeightChanged"),
+            rowChanged: t("bulkEditRowChanged"),
+          },
         );
         setEdits((current) => { const { [product.id]: _, ...rest } = current; return rest; });
         setBaselines((current) => { const { [product.id]: _, ...rest } = current; return rest; });

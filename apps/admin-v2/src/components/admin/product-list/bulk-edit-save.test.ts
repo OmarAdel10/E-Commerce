@@ -3,6 +3,8 @@
 // - a write whose answer never arrived is reconciled against the row the
 //   server holds, and the row continues only when the write landed;
 // - a weight another admin changed since the baseline fails the row;
+// - a field another admin changed while the write was in flight fails the
+//   row, so the editor never carries a stale value under a newer revision;
 // - what the server accepted stays acknowledged, so a retry sends only what
 //   is still missing.
 
@@ -11,7 +13,11 @@ import { AdminApiResponseError } from "~/lib/admin-api-error";
 import type { BulkEditDraft } from "./bulk-edit-baseline";
 import { saveBulkProductRow, type BulkSaveApi, type BulkSaveProduct, type BulkSaveProgress } from "./bulk-edit-save";
 
-const messages = { rowFailed: "The row could not be saved.", weightChanged: "Another admin changed a weight." };
+const messages = {
+  rowFailed: "The row could not be saved.",
+  weightChanged: "Another admin changed a weight.",
+  rowChanged: "Another admin changed this product.",
+};
 
 const draft = (overrides: Partial<BulkEditDraft> = {}): BulkEditDraft => ({
   isActive: true,
@@ -38,7 +44,13 @@ const product = (overrides: Partial<BulkSaveProduct> = {}): BulkSaveProduct => (
   ...overrides,
 });
 
-const options = { hasOptions: false, decimalPlaces: 2 };
+const options = { hasOptions: false, decimalPlaces: 2, salePrice: () => null };
+
+// A flat discount: what customers pay is the base price minus the amount.
+const discountedOptions = {
+  ...options,
+  salePrice: (price: number, discount: { discountAmount?: number | null }) => price - (discount.discountAmount ?? 0),
+};
 
 describe("saveBulkProductRow", () => {
   it("continues after a lost base-section response when the fresh row already holds the patch", async () => {
@@ -114,6 +126,94 @@ describe("saveBulkProductRow", () => {
     // The weight that changed is never written.
     expect(writeWeight).toHaveBeenCalledTimes(1);
     expect(writeWeight.mock.calls[0]?.[1]).toBe("sku_1");
+  });
+
+  it("fails the row when another admin changed the price while the base write was in flight", async () => {
+    // The base write landed, but another admin changed the price in between.
+    // Carrying the newer revision forward would let the next write overwrite
+    // their price without a conflict, so the row fails instead.
+    const writeBase = vi.fn().mockRejectedValue(new TypeError("network"));
+    const readRow = vi.fn().mockResolvedValue({
+      row: product({ aggregateRevision: 5, codDepositPolicy: "required", price: 400 }),
+      error: null,
+    });
+    const writeWeight = vi.fn();
+
+    await expect(
+      saveBulkProductRow(
+        product(),
+        draft({ codDepositPolicy: "required", weight: { sku_1: 150 } }),
+        undefined,
+        draft(),
+        options,
+        { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+        () => {},
+        messages,
+      ),
+    ).rejects.toThrow(messages.rowChanged);
+
+    // The row stops here: no weight goes out under a revision the editor
+    // does not hold.
+    expect(writeWeight).not.toHaveBeenCalled();
+  });
+
+  it("fails the row when another admin changed the price while the weight write was in flight", async () => {
+    // The weight write landed, but another admin changed the price in
+    // between: the revision the fresh row carries is newer than the baseline
+    // the editor holds, so the row fails instead of carrying it forward.
+    const writeBase = vi.fn().mockResolvedValue(5);
+    const readRow = vi.fn()
+      .mockResolvedValueOnce({ row: product(), error: null })
+      .mockResolvedValueOnce({
+        row: product({
+          aggregateRevision: 6,
+          codDepositPolicy: "required",
+          price: 400,
+          skus: [{ id: "sku_1", ships: true, trackInventory: true, onHand: 5, weightGrams: 150 }],
+        }),
+        error: null,
+      });
+    const writeWeight = vi.fn().mockRejectedValue(new TypeError("network"));
+
+    await expect(
+      saveBulkProductRow(
+        product(),
+        draft({ codDepositPolicy: "required", weight: { sku_1: 150 } }),
+        undefined,
+        draft(),
+        options,
+        { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+        () => {},
+        messages,
+      ),
+    ).rejects.toThrow(messages.rowChanged);
+  });
+
+  it("keeps a discounted row another admin did not change", async () => {
+    // The row carries a flat discount, so what customers pay is the base
+    // price minus the amount. The row the server holds is the same row, so
+    // the save carries on.
+    const discounted = product({ discountType: "flat", discountAmount: 50, discountPercentage: 0 });
+    const writeBase = vi.fn().mockRejectedValue(new TypeError("network"));
+    const readRow = vi.fn().mockResolvedValue({
+      row: product({ aggregateRevision: 5, codDepositPolicy: "required", discountType: "flat", discountAmount: 50, discountPercentage: 0 }),
+      error: null,
+    });
+    const writeWeight = vi.fn().mockResolvedValue(6);
+
+    const result = await saveBulkProductRow(
+      discounted,
+      draft({ pair: { price: 250, compareAt: 300 }, codDepositPolicy: "required", weight: { sku_1: 150 } }),
+      undefined,
+      draft({ pair: { price: 250, compareAt: 300 } }),
+      discountedOptions,
+      { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+      () => {},
+      messages,
+    );
+
+    expect(writeWeight).toHaveBeenCalledWith("p_1", "sku_1", 5, 150);
+    expect(result.revision).toBe(6);
   });
 
   it("keeps the acknowledged base patch when a later stock write fails", async () => {

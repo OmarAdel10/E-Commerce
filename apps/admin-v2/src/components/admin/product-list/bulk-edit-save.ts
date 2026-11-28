@@ -13,6 +13,7 @@
 // fails. The rules live here, away from the grid, so they can be read and
 // tested on their own.
 
+import { pairFromStored } from "~/components/admin/product-form/compare-at";
 import {
   acknowledgeBasePatch,
   bulkBasePatch,
@@ -20,6 +21,7 @@ import {
   isLostWriteResponse,
   productHasSkuWeight,
   productMatchesBasePatch,
+  samePricePair,
   type BasePatch,
   type BulkEditBaseline,
   type BulkEditDraft,
@@ -52,6 +54,12 @@ export interface BulkSaveProduct {
   skus: readonly BulkSaveSku[];
 }
 
+/** The price a row sells at after its discount, so a row's pair can be read. */
+export type BulkSalePrice = (
+  price: number,
+  discount: { discountType?: string | null; discountPercentage?: number | null; discountAmount?: number | null },
+) => number | null;
+
 /** The writes the save makes: the editor's transport stays outside. */
 export interface BulkSaveApi {
   /** The row as the server holds it right now. */
@@ -78,7 +86,45 @@ export interface BulkSaveMessages {
   rowFailed: string;
   /** Another admin changed a weight the editor was about to write. */
   weightChanged: string;
+  /** Another admin changed a field of the row the editor was writing. */
+  rowChanged: string;
 }
+
+/**
+ * True when the server holds a base field the patch did not carry that the
+ * editor holds differently.
+ *
+ * A write whose answer never arrived makes the editor read the row again and
+ * carry the revision it finds forward. That revision is newer than the
+ * baseline the editor holds, so a field another admin changed in between
+ * would be overwritten by the next write without a conflict. The row fails
+ * instead, so the merchant decides what to do with the newer value.
+ *
+ * @param row The row the server holds now.
+ * @param was The values the editor holds for the row.
+ * @param patch The base fields this write carried: the editor's own.
+ * @param salePrice The price a row sells at after its discount.
+ */
+export const baseFieldChangedByAnotherAdmin = (
+  row: BulkSaveProduct,
+  was: BulkEditDraft,
+  patch: BasePatch,
+  salePrice: BulkSalePrice,
+): boolean => {
+  if (!("isActive" in patch) && row.isActive !== undefined && row.isActive !== was.isActive) return true;
+  if (!("shippingProfileId" in patch) && row.shippingProfileId !== undefined && (row.shippingProfileId ?? null) !== was.profileId) {
+    return true;
+  }
+  if (!("codDepositPolicy" in patch) && row.codDepositPolicy !== undefined && row.codDepositPolicy !== was.codDepositPolicy) {
+    return true;
+  }
+  if (!("price" in patch) && row.price !== undefined && row.price !== null) {
+    const discounted = row.discountType === "flat" ? (row.discountAmount ?? 0) > 0 : (row.discountPercentage ?? 0) > 0;
+    const freshPair = pairFromStored(row.price, discounted ? salePrice(row.price, row) : null);
+    if (!samePricePair(freshPair, was.pair)) return true;
+  }
+  return false;
+};
 
 /**
  * Saves one row's edits.
@@ -87,7 +133,7 @@ export interface BulkSaveMessages {
  * @param next The draft the merchant typed.
  * @param baseline The values the row held when the merchant started editing it, and the revision they came from.
  * @param loaded The values the loaded row carries, used when the merchant never edited the row.
- * @param options Whether the product has options, and the currency's decimal places.
+ * @param options Whether the product has options, the currency's decimal places, and the sale price of a row.
  * @param api The writes to make.
  * @param onProgress Called after every accepted write, with the values and the revision the server holds now.
  * @param messages The words the save reports with.
@@ -97,7 +143,7 @@ export async function saveBulkProductRow(
   next: BulkEditDraft,
   baseline: BulkEditBaseline | undefined,
   loaded: BulkEditDraft,
-  options: { hasOptions: boolean; decimalPlaces: number },
+  options: { hasOptions: boolean; decimalPlaces: number; salePrice: BulkSalePrice },
   api: BulkSaveApi,
   onProgress: (progress: BulkSaveProgress) => void,
   messages: BulkSaveMessages,
@@ -130,6 +176,13 @@ export async function saveBulkProductRow(
       // repeating a write against a revision the server moved past.
       const fresh = await api.readRow(product.id);
       if (fresh.error || !fresh.row || !productMatchesBasePatch(fresh.row, patch)) throw error;
+      // The revision the fresh row carries is newer than the baseline the
+      // editor holds. A field another admin changed in between would be
+      // overwritten by the next write without a conflict, so the row fails
+      // instead of carrying the newer revision forward.
+      if (baseFieldChangedByAnotherAdmin(fresh.row, acknowledged, patch, options.salePrice)) {
+        throw new Error(messages.rowChanged);
+      }
       revision = fresh.row.aggregateRevision;
       Object.assign(acknowledged, acknowledgeBasePatch(acknowledged, next, patch));
       persistProgress();
@@ -166,6 +219,12 @@ export async function saveBulkProductRow(
       // retry - does not send the revision the server moved past.
       const fresh = await api.readRow(product.id);
       if (fresh.error || !fresh.row || !productHasSkuWeight(fresh.row, sku.id, rounded)) throw error;
+      // The revision the fresh row carries is newer than the baseline the
+      // editor holds: a base field another admin changed in between would be
+      // overwritten by the next write without a conflict.
+      if (baseFieldChangedByAnotherAdmin(fresh.row, acknowledged, {}, options.salePrice)) {
+        throw new Error(messages.rowChanged);
+      }
       revision = fresh.row.aggregateRevision;
       // The row the editor holds now is newer than the row it checked
       // before the first write. The weights that are still pending have
