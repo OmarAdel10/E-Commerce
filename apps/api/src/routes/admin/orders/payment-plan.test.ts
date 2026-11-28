@@ -54,7 +54,7 @@ describe("admin order payment-plan reads", () => {
       // cap, the qualifying merchandise it was taken from, and the products
       // that qualified. Staff read them to audit what the buyer was charged.
       expect(paymentsBody.data.plan).toMatchObject({
-        codDepositAmount: 10000,
+        codDepositAmountMinor: 10000,
         qualifyingMerchandiseMinor: 30000,
         qualifyingProductIds: '["p_mug"]',
       });

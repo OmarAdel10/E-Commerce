@@ -60467,7 +60467,7 @@ export type GetApiV1AdminOrdersByIdPaymentsResponses = {
                 balanceDueDate: string | null;
                 kind: string;
                 status: string;
-                codDepositAmount: number;
+                codDepositAmountMinor: number;
                 qualifyingMerchandiseMinor: number;
                 qualifyingProductIds: string | null;
                 createdAt: string | number;

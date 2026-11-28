@@ -180,7 +180,7 @@ const paymentPlanSchema = z.object({
     kind: z.string(),
     status: z.string(),
     /** The configured deposit amount before the qualifying basis caps it, in minor units. */
-    codDepositAmount: z.number(),
+    codDepositAmountMinor: z.number(),
     /** The qualifying merchandise value the deposit was calculated from, in minor units. */
     qualifyingMerchandiseMinor: z.number(),
     /** The JSON array of product ids that qualified for the deposit. */
@@ -793,11 +793,14 @@ app.openapi(getPaymentsRoute, (async (c: AdminRouteContext<typeof getPaymentsRou
             review: paymentReviewFromMetadata(metadata),
         })),
         plan: plan
-            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, ...facts }) => ({
+            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, codDepositAmount, ...facts }) => ({
                 ...facts,
                 totalAmount: amount(totalAmountMinor),
                 depositAmount: amount(depositAmountMinor),
                 balanceDue: amount(balanceDueMinor),
+                // The stored amount is in minor units: the response names it so
+                // nobody reads it as the major-unit deposit beside it.
+                codDepositAmountMinor: codDepositAmount,
             }))(plan)
             : null,
         refundAttempts: refundAttemptViews,

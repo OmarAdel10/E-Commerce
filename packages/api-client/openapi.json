@@ -214462,7 +214462,7 @@
                             "status": {
                               "type": "string"
                             },
-                            "codDepositAmount": {
+                            "codDepositAmountMinor": {
                               "type": "number"
                             },
                             "qualifyingMerchandiseMinor": {
@@ -214505,7 +214505,7 @@
                             "balanceDueDate",
                             "kind",
                             "status",
-                            "codDepositAmount",
+                            "codDepositAmountMinor",
                             "qualifyingMerchandiseMinor",
                             "qualifyingProductIds",
                             "createdAt",
