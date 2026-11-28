@@ -159,12 +159,10 @@ async function readEgyptianStoreFixture() {
   assert.ok(shippingMethods.ok, `shipping methods read failed: ${shippingMethods.status}`);
   const methods = (shippingMethods.body.data ?? shippingMethods.body).shippingMethods ?? [];
   const egMethods = methods.filter((method) => (method.countries ?? []).some((country) => country.code === "EG"));
-  // Pick the intended fixture method by name, never by position: a store
-  // with several EG methods must still exercise this one. A store that
-  // offers a single EG method keeps working unchanged.
-  const egMethod = egMethods.length === 1
-    ? egMethods[0]
-    : egMethods.find((method) => method.name === SHIPPING_METHOD_NAME);
+  // Pick the intended fixture method by name, never by position and never by
+  // how many EG methods there are: a store with several EG methods must still
+  // exercise this one, and a lone method with another name must not pass.
+  const egMethod = egMethods.find((method) => method.name === SHIPPING_METHOD_NAME);
   return { config, codGateway, egMethods, egMethod, methods };
 }
 
@@ -243,16 +241,20 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       } catch { /* best-effort cleanup even on failure */ }
     }
     // The suite switched the manual deposit on: the store goes back to the
-    // settings it had before the run.
+    // settings it had before the run. A restore the server refuses leaves the
+    // store changed, so it fails the suite instead of passing quietly.
+    let restorationFailure = null;
     if (originalCheckoutFlow) {
       try {
         const current = await adminAuthed("/api/v1/admin/settings/checkout-flow");
-        if (current.ok) {
-          const { revision, ..._currentBody } = current.body.data;
-          const { revision: _originalRevision, ...originalBody } = originalCheckoutFlow;
-          await adminAuthed("/api/v1/admin/settings/checkout-flow", { method: "PUT", body: { ...originalBody, expectedRevision: revision } });
-        }
-      } catch { /* best-effort cleanup even on failure */ }
+        assert.ok(current.ok, `checkout-flow settings read failed: ${current.status} ${JSON.stringify(current.body)}`);
+        const { revision, ..._currentBody } = current.body.data;
+        const { revision: _originalRevision, ...originalBody } = originalCheckoutFlow;
+        const restored = await adminAuthed("/api/v1/admin/settings/checkout-flow", { method: "PUT", body: { ...originalBody, expectedRevision: revision } });
+        assert.ok(restored.ok, `checkout-flow settings restore failed: ${restored.status} ${JSON.stringify(restored.body)}`);
+      } catch (error) {
+        restorationFailure = error;
+      }
     }
     try {
       if (adminContext) await adminContext.close();
@@ -260,6 +262,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       // The browser closes even when the context cleanup fails.
       await browser?.close();
     }
+    if (restorationFailure) throw restorationFailure;
   });
 
   // ── B1: Admin product creation with deposit policy ──
@@ -279,7 +282,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
     assert.ok(settings.ok, `checkout-flow settings update failed: ${settings.status} ${JSON.stringify(settings.body)}`);
 
     // Configure Cairo as a delivery location so checkout city validation passes.
-    await adminAuthed("/api/v1/admin/settings/delivery-locations/import", { method: "POST", body: {
+    const deliveryImport = await adminAuthed("/api/v1/admin/settings/delivery-locations/import", { method: "POST", body: {
       country: "EG",
       source: "test",
       version: "1",
@@ -289,6 +292,9 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         { key: "cairo_city", level: 3, parent: "cairo_gov", name: "Cairo", active: true },
       ],
     } });
+    // A refused import leaves Cairo missing, and a later checkout then fails
+    // for a reason that has nothing to do with the deposit.
+    assert.ok(deliveryImport.ok, `delivery-location import failed: ${deliveryImport.status} ${JSON.stringify(deliveryImport.body)}`);
 
     // Create the category via API before navigating, so the combobox is populated on load.
     const catTs = Date.now();
@@ -546,6 +552,8 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
     // test cannot leave it behind.
     let secondId = null;
     let context = null;
+    let bodyFailure = null;
+    let cleanupFailure = null;
     try {
       // Create a category for the second product (categoryId is required).
       const secondCategory = await adminAuthed("/api/v1/admin/categories", { method: "POST", body: { name: `Browser Acceptance Category 2 ${Date.now()}`, slug: `browser-acceptance-category-2-${Date.now()}` } });
@@ -612,17 +620,31 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
           && untouched?.codDepositPolicy === "inherit";
       }, { message: "bulk-edited policies persist via API", timeoutMs: 60000 });
 
-      // Restore original policies via API (source of truth).
-      await productUpdate(createdProductId, { codDepositPolicy: "required" });
-      await productUpdate(secondId, { codDepositPolicy: "inherit" });
+      // Restore the first product before the storefront tests read it: the
+      // response is checked, so a refusal cannot leave it exempt.
+      await productPolicyPatch(createdProductId, "required");
       createdVariantId = secondVariant.body.data?.variants?.[0]?.id ?? secondVariant.body.variants?.[0]?.id ?? createdVariantId;
+    } catch (error) {
+      bodyFailure = error;
     } finally {
-      if (context) await context.close();
-      // The second product is a fixture: it never outlives the test.
+      try {
+        if (context) await context.close();
+      } catch (error) {
+        cleanupFailure = error;
+      }
+      // The second product is a fixture: it never outlives the test, even
+      // when closing the browser context fails.
       if (secondId) {
-        try { await productDelete(secondId); } catch { /* best effort */ }
+        try {
+          const deleted = await productDelete(secondId);
+          if (!deleted.ok) cleanupFailure ??= new Error(`second product cleanup failed: ${deleted.status} ${JSON.stringify(deleted.body)}`);
+        } catch (error) {
+          cleanupFailure ??= error;
+        }
       }
     }
+    if (bodyFailure) throw bodyFailure;
+    if (cleanupFailure) throw cleanupFailure;
   });
 
   // ── B5: Add product through storefront UI, verify the exact cart total ──
@@ -686,6 +708,8 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
     const context = await browser.newContext();
     const page = await context.newPage();
     let orderId = null;
+    let bodyFailure = null;
+    let cleanupFailure = null;
     try {
       // The store under test must be the Egyptian one, otherwise the amounts
       // below would fit any store: the EGP currency, the Egypt market, cash
@@ -815,18 +839,34 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       let depositRow = null;
       let balanceRow = null;
       await waitFor(async () => {
-        const rows = await page.evaluate(() => Array.from(
-          document.querySelectorAll("#summaryDetails > div"),
-        ).map((row) => {
-          const [label, value] = Array.from(row.querySelectorAll("span")).map((span) => span.textContent?.trim() ?? "");
-          return { label: label ?? "", value: value ?? "" };
-        }));
+        const rows = await page.evaluate(() => {
+          // A row the buyer cannot see must not satisfy the check: the
+          // amounts have to be on the page, not only in the DOM.
+          const visible = (element) => {
+            if (!element) return false;
+            const style = window.getComputedStyle(element);
+            if (style.display === "none" || style.visibility === "hidden") return false;
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          };
+          return Array.from(
+            document.querySelectorAll("#summaryDetails > div"),
+          ).map((row) => {
+            const spans = Array.from(row.querySelectorAll("span"));
+            const [label, value] = spans.map((span) => span.textContent?.trim() ?? "");
+            return {
+              label: label ?? "",
+              value: value ?? "",
+              visible: visible(row) && visible(spans[0]) && visible(spans[1]),
+            };
+          });
+        });
         const amount = (row) => {
           const match = row.value.match(/\d[\d,]*(?:\.\d+)?/);
           return match ? Number(match[0].replace(/,/g, "")) : Number.NaN;
         };
-        depositRow = rows.find((row) => row.label === DEPOSIT_ROW_LABEL && amount(row) === DEPOSIT_FIXED_MAJOR) ?? null;
-        balanceRow = rows.find((row) => row.label === BALANCE_ROW_LABEL && amount(row) === EXPECTED_BALANCE_MINOR / 100) ?? null;
+        depositRow = rows.find((row) => row.visible && row.label === DEPOSIT_ROW_LABEL && amount(row) === DEPOSIT_FIXED_MAJOR) ?? null;
+        balanceRow = rows.find((row) => row.visible && row.label === BALANCE_ROW_LABEL && amount(row) === EXPECTED_BALANCE_MINOR / 100) ?? null;
         return Boolean(depositRow && balanceRow);
       }, { message: "payment step shows the exact deposit and balance in their own labelled rows", timeoutMs: 30000 });
       assert.ok(depositRow, `payment step should show the deposit ${DEPOSIT_FIXED_MAJOR} in the ${DEPOSIT_ROW_LABEL} row`);
@@ -895,11 +935,32 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       assert.strictEqual(planRow.qualifyingMerchandiseMinor, PRODUCT_PRICE_MAJOR * 100, `expected qualifying merchandise ${PRODUCT_PRICE_MAJOR * 100} minor, got ${JSON.stringify(planRow.qualifyingMerchandiseMinor)}`);
       const qualifyingProductIds = JSON.parse(planRow.qualifyingProductIds ?? "[]");
       assert.ok(qualifyingProductIds.includes(createdProductId), `the plan must qualify the fixture product ${createdProductId}, got ${JSON.stringify(qualifyingProductIds)}`);
+    } catch (error) {
+      bodyFailure = error;
     } finally {
-      await context.close();
+      try {
+        await context.close();
+      } catch (error) {
+        cleanupFailure = error;
+      }
+      // The order this test placed is a fixture too, and it is closed even
+      // when closing the buyer context fails. Orders are never deleted - they
+      // are the store's audit trail - so the fixture is cancelled, without a
+      // message to a customer that never existed.
       if (orderId) {
-        try { await adminAuthed(`/api/v1/admin/orders/${encodeURIComponent(orderId)}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: {} }); } catch { /* best effort */ }
+        try {
+          const cancelled = await adminAuthed(`/api/v1/admin/orders/${encodeURIComponent(orderId)}/status`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: { status: "cancelled", reason: "other", notifyCustomer: false },
+          });
+          if (!cancelled.ok) cleanupFailure ??= new Error(`order cleanup failed: ${cancelled.status} ${JSON.stringify(cancelled.body)}`);
+        } catch (error) {
+          cleanupFailure ??= error;
+        }
       }
     }
+    if (bodyFailure) throw bodyFailure;
+    if (cleanupFailure) throw cleanupFailure;
   });
 });
