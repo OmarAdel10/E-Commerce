@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolveManualCodDeposit, resolveCodDepositQualifyingValue, resolveCodDepositQualifyingMerchandise, resolveCodDepositQualifyingMerchandiseMinor, resolveCodDepositQualifyingMerchandiseWhenApplicable, resolveProductDepositPolicy } from "./manual-cod-deposit";
 import type { CheckoutFlowSettings } from "../settings";
 import type { PricingCurrency } from "@scalius/shared/currency-policy";
-import { CASH_ON_DELIVERY_AMOUNT_REASON, COD_PAYMENT_METHOD, type PaymentProviders } from "../payments";
+import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, COD_PAYMENT_METHOD, type PaymentProviders } from "../payments";
 import { ValidationError } from "../../errors";
 
 function providers(amountIssue: string | null = null): PaymentProviders {
@@ -920,5 +920,51 @@ describe("resolveCodDepositQualifyingMerchandiseWhenApplicable", () => {
       globalDefaultProductPolicy: "all",
     });
     expect(result).toEqual({ minor: 10000, productIds: ["prod_required"] });
+  });
+});
+
+describe("resolveManualCodDeposit — a market priced below the cash increment", () => {
+  // A BDT market may price in paisa (its price increment may be 1), while
+  // cash on delivery collects whole taka.
+  const paisaMarket: PricingCurrency = { code: "BDT", decimalPlaces: 2, priceIncrementMinor: 1 };
+  const paisaQuote = { totalMinor: 10500, currencyCode: "BDT" };
+  const percentageSettings = {
+    ...baseSettings,
+    codDepositMode: "percentage" as const,
+    codDepositPercent: 50,
+  };
+
+  it("rounds the percentage deposit so the balance is collectable", () => {
+    // Half of 105.00 BDT is 52.50 BDT, which no courier can collect. The
+    // deposit is rounded up to the whole taka, so the balance left for
+    // collection is a collectable amount.
+    const { terms, error } = call(
+      percentageSettings,
+      paisaQuote,
+      paisaMarket,
+      baseCart,
+      BUILT_IN_PAYMENT_PROVIDERS,
+      10500,
+    );
+    expect(error).toBeNull();
+    expect(terms?.depositMinor).toBe(5300);
+    expect(terms?.balanceMinor).toBe(5200);
+  });
+
+  it("keeps a configured amount exact and refuses the order when the balance is not collectable", () => {
+    // The merchant configured 52.50 BDT. A configured amount is never rounded
+    // to another amount, so the balance cannot be collected in whole taka and
+    // cash on delivery is refused for that order.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositAmount: 52.5 },
+      paisaQuote,
+      paisaMarket,
+      baseCart,
+      BUILT_IN_PAYMENT_PROVIDERS,
+      10500,
+    );
+    expect(terms).toBeNull();
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("can't be paid on delivery");
   });
 });

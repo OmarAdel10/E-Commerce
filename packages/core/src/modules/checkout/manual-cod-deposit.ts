@@ -1,5 +1,5 @@
 import { manualCodPercentageDepositMinor, type ManualCodDepositTerms } from "@scalius/shared/checkout-payment";
-import type { PricingCurrency } from "@scalius/shared/currency-policy";
+import { cashOnDeliveryIncrementMinor, type PricingCurrency } from "@scalius/shared/currency-policy";
 import { toMinor } from "@scalius/shared/money";
 import { CASH_ON_DELIVERY_AMOUNT_REASON, COD_PAYMENT_METHOD, type PaymentProviders } from "../payments";
 import { ValidationError } from "../../errors";
@@ -314,10 +314,17 @@ export function resolveManualCodDeposit(
     }
 
     const percent = settings.codDepositMode === "percentage" ? settings.codDepositPercent : null;
-    // The currency increment is the smallest collectable cash amount (whole
-    // taka for BDT). Every collected amount stays on that increment so the
-    // balance collected on delivery is collectable too.
-    const step = Math.max(1, shopCurrency.priceIncrementMinor);
+    // The deposit is rounded to a step both the market's prices and the cash
+    // collection use: the price increment (what the market prices in) and the
+    // cash increment (whole taka for BDT, whatever its prices are marked in).
+    // The balance left for collection is the order total minus the deposit, so
+    // a deposit on that step leaves a balance the courier can collect: a
+    // market priced in paisa still collects whole taka.
+    const step = Math.max(
+        1,
+        shopCurrency.priceIncrementMinor,
+        cashOnDeliveryIncrementMinor(shopCurrency.code),
+    );
     // A deposit may never exceed the qualifying merchandise value, and a
     // positive cash balance must remain for collection on delivery. The cap
     // stays on the currency increment, so a discounted basis never pushes the
