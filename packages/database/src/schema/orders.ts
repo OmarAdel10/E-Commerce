@@ -1251,9 +1251,10 @@ export const paymentPlans = sqliteTable("payment_plans", {
      */
     qualifyingProductIds: text("qualifying_product_ids"),
     /**
-     * Originally configured deposit amount before capping, for auditability.
-     * Distinguishes a merchant who configured 200 EGP but was capped at 150 EGP
-     * from one who configured 150 EGP.
+     * The deposit amount before capping, for auditability: the merchant's
+     * configured amount in fixed mode, the computed percentage amount in
+     * percentage mode. Distinguishes a merchant who configured 200 EGP but was
+     * capped at 150 EGP from one who configured 150 EGP.
      */
     codDepositAmount: integer("cod_deposit_amount").notNull().default(0),
     /** Set when a manual plan is cancelled on deposit refund; null otherwise */

@@ -179,7 +179,7 @@ const paymentPlanSchema = z.object({
     balanceDueDate: z.string().nullable(),
     kind: z.string(),
     status: z.string(),
-    /** The configured deposit amount before the qualifying basis caps it, in minor units. */
+    /** The deposit amount before the qualifying basis caps it, in minor units: the merchant's configured amount in fixed mode, the computed percentage amount in percentage mode. */
     codDepositAmountMinor: z.number(),
     /** The qualifying merchandise value the deposit was calculated from, in minor units. */
     qualifyingMerchandiseMinor: z.number(),

@@ -335,9 +335,10 @@ export function resolveManualCodDeposit(
     if (percent !== null && percent <= 0) {
         // The configured percentage is not a usable deposit. A stored setting
         // like this is corrupt, so the order is refused instead of being
-        // placed without the deposit the merchant configured. The check runs
-        // before the qualifying value is measured, so a corrupt percentage can
-        // never slip through as a normal COD order.
+        // placed without the deposit the merchant configured. A cart with no
+        // qualifying merchandise already became a normal COD order above, so
+        // the corrupt percentage refuses exactly the orders that would carry
+        // a deposit.
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be greater than zero.") };
     }
     if (maxQualifyingDeposit <= 0) {
@@ -346,10 +347,12 @@ export function resolveManualCodDeposit(
         // normal COD order without a deposit plan instead of being refused.
         return { terms: null, error: null };
     }
-    // The originally configured amount before capping, persisted for auditability.
-    // A fixed deposit may be capped at the qualifying merchandise value; the
-    // original configured amount must be preserved to distinguish a merchant who
-    // configured 200 EGP but was capped at 150 EGP from one who configured 150 EGP.
+    // The deposit amount before capping, persisted for auditability. In fixed
+    // mode this is the amount the merchant configured; in percentage mode it is
+    // the amount the percentage computes. A fixed deposit may be capped at the
+    // qualifying merchandise value; the amount before the cap must be preserved
+    // to distinguish a merchant who configured 200 EGP but was capped at 150 EGP
+    // from one who configured 150 EGP.
     const configuredAmountMinor = percent === null
         ? toMinor(settings.codDepositAmount, shopCurrency.decimalPlaces)
         : manualCodPercentageDepositMinor(qualifyingMerchandiseMinor, percent, step);
