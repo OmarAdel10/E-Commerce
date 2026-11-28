@@ -745,7 +745,7 @@ export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
   {
     version: 193,
     name: "0193_payment_plan_cod_deposit_snapshot",
-    sourceSha256: "97366bb36ea917f6d6b460ef69f18d12177b8ba2f6aebd24fa986600d6c776a1",
+    sourceSha256: "b4936db2df4ff74a9efef1e4e358403a9e24693c8e3fcddb2587286ab8ddd5a3",
   },
 ] as const;
 

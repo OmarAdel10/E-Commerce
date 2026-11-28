@@ -357,6 +357,19 @@ describe("migration 0193_payment_plan_cod_deposit_snapshot", () => {
     expect(() => {
       exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, qualifying_product_ids, created_at, updated_at) VALUES ('plan_bad_ids', 'o6', 10000, 0, 10000, 'manual', 'pending', 'not json', 1780000000, 1780000000)");
     }).toThrow();
+
+    // Json that is not an array of product ids is refused as well: the
+    // snapshot is read back as a list of ids.
+    expect(() => {
+      exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, qualifying_product_ids, created_at, updated_at) VALUES ('plan_object_ids', 'o6', 10000, 0, 10000, 'manual', 'pending', '{}', 1780000000, 1780000000)");
+    }).toThrow();
+
+    // The array of ids itself is what the snapshot holds.
+    exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, qualifying_product_ids, created_at, updated_at) VALUES ('plan_good_ids', 'o6', 10000, 0, 10000, 'manual', 'pending', '[\"prod_1\"]', 1780000000, 1780000000)");
+    const row = sqlite
+      .prepare("SELECT qualifying_product_ids FROM payment_plans WHERE id = 'plan_good_ids'")
+      .get() as Record<string, unknown>;
+    expect(row.qualifying_product_ids).toBe('["prod_1"]');
   });
 });
 
@@ -431,9 +444,10 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
       AFTER UPDATE ON products
       FOR EACH ROW EXECUTE FUNCTION scalius_compat."products_checkout_authority_update_fn"();
     `);
-    // The PostgreSQL profile installs json_valid for every deployment
-    // (packages/database/src/postgres-sqlite-profile.ts); this bare test
-    // database needs it before the snapshot migration's check can use it.
+    // The PostgreSQL profile installs json_valid and json_type for every
+    // deployment (packages/database/src/postgres-sqlite-profile.ts); this
+    // bare test database needs them before the snapshot migration's check
+    // can use them.
     await client.query(`
       CREATE OR REPLACE FUNCTION public.json_valid(input_text text)
       RETURNS boolean
@@ -447,6 +461,19 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
       EXCEPTION WHEN others THEN
         RETURN false;
       END
+      $function$;
+      CREATE OR REPLACE FUNCTION public.json_type(input_text text, json_path text DEFAULT '$')
+      RETURNS text
+      LANGUAGE sql
+      IMMUTABLE
+      STRICT
+      AS $function$
+        SELECT CASE jsonb_typeof(input_text::jsonb)
+          WHEN 'number' THEN CASE WHEN input_text::jsonb::text ~ '^-?[0-9]+$' THEN 'integer' ELSE 'real' END
+          WHEN 'string' THEN 'text'
+          WHEN 'boolean' THEN CASE WHEN input_text::jsonb::text = 'true' THEN 'true' ELSE 'false' END
+          ELSE jsonb_typeof(input_text::jsonb)
+        END
       $function$;
     `);
     for (const file of ["0191_product_cod_deposit_policy.sql", "0192_product_checkout_authority_fence.sql", "0193_payment_plan_cod_deposit_snapshot.sql"]) {
@@ -570,5 +597,18 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
         "INSERT INTO payment_plans (id, order_id, kind, status, qualifying_product_ids) VALUES ('plan_pg_bad_ids', 'o_pg_ids', 'manual', 'pending', 'not json')",
       ),
     ).rejects.toMatchObject({ constraint: "payment_plans_qualifying_product_ids_check" });
+
+    // Json that is not an array of product ids is refused as well.
+    await expect(
+      client.query(
+        "INSERT INTO payment_plans (id, order_id, kind, status, qualifying_product_ids) VALUES ('plan_pg_object_ids', 'o_pg_ids', 'manual', 'pending', '{}')",
+      ),
+    ).rejects.toMatchObject({ constraint: "payment_plans_qualifying_product_ids_check" });
+
+    // The array of ids itself is what the snapshot holds.
+    const stored = await client.query(
+      "SELECT qualifying_product_ids FROM payment_plans WHERE id = 'plan_pg_ids'",
+    );
+    expect(stored.rows[0].qualifying_product_ids).toBe('["prod_1"]');
   });
 });

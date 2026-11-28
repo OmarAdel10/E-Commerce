@@ -1277,7 +1277,7 @@ export const paymentPlans = sqliteTable("payment_plans", {
     check("payment_plans_cod_deposit_amount_check", sql`${table.codDepositAmount} >= 0`),
     check(
         "payment_plans_qualifying_product_ids_check",
-        sql`${table.qualifyingProductIds} IS NULL OR (json_valid(${table.qualifyingProductIds}) AND length(${table.qualifyingProductIds}) <= 65536)`,
+        sql`${table.qualifyingProductIds} IS NULL OR (json_valid(${table.qualifyingProductIds}) AND json_type(${table.qualifyingProductIds}) = 'array' AND length(${table.qualifyingProductIds}) <= 65536)`,
     ),
 ]);
 
