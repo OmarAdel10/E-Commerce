@@ -1267,6 +1267,17 @@ export const paymentPlans = sqliteTable("payment_plans", {
 }, (table) => [
     check("payment_plans_kind_check", sql`${table.kind} IN ('online', 'manual')`),
     check("payment_plans_percent_range", sql`(${table.percent} IS NULL) OR (${table.percent} BETWEEN 1 AND 99)`),
+    // The migration's own checks (0193), named the same way: the snapshot
+    // money is never negative and the product ids are a JSON array.
+    check(
+        "payment_plans_qualifying_merchandise_minor_check",
+        sql`${table.qualifyingMerchandiseMinor} >= 0`,
+    ),
+    check("payment_plans_cod_deposit_amount_check", sql`${table.codDepositAmount} >= 0`),
+    check(
+        "payment_plans_qualifying_product_ids_check",
+        sql`${table.qualifyingProductIds} IS NULL OR (json_valid(${table.qualifyingProductIds}) AND length(${table.qualifyingProductIds}) <= 65536)`,
+    ),
 ]);
 
 export const codTracking = sqliteTable("cod_tracking", {

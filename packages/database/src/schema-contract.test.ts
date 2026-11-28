@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { getTableConfig } from "drizzle-orm/sqlite-core";
 import {
     CURRENT_DATABASE_SCHEMA,
     CURRENT_DATABASE_SCHEMA_MIGRATIONS,
     assertDatabaseSchemaCompatible,
     DATABASE_SCHEMA_LEGACY_BASELINE,
 } from "./schema-contract";
+import { products } from "./schema/products";
+import { paymentPlans } from "./schema/orders";
+
+/** The CHECK constraints the schema declares for a table, by name. */
+function checkNames(table: Parameters<typeof getTableConfig>[0]): string[] {
+    return getTableConfig(table).checks.map((check) => check.name);
+}
 
 describe("CURRENT_DATABASE_SCHEMA — version contract", () => {
     it("is at version 193 (0193_payment_plan_cod_deposit_snapshot)", () => {
@@ -108,5 +116,20 @@ describe("DATABASE_SCHEMA_LEGACY_BASELINE — legacy baseline", () => {
         expect(DATABASE_SCHEMA_LEGACY_BASELINE.name).toBe("0049_checkout_side_effect_authority_fence");
         expect(/^[a-f0-9]{64}$/.test(DATABASE_SCHEMA_LEGACY_BASELINE.tursoSchemaSha256)).toBe(true);
         expect(/^[a-f0-9]{64}$/.test(DATABASE_SCHEMA_LEGACY_BASELINE.postgresSchemaSha256)).toBe(true);
+    });
+});
+
+describe("the schema declares the checks the migrations install", () => {
+    // The migrations install these checks on the database; the schema has to
+    // declare the same ones, or a schema push would drop them.
+    it("the product deposit policy check is declared", () => {
+        expect(checkNames(products)).toContain("products_cod_deposit_policy_check");
+    });
+
+    it("the payment plan snapshot checks are declared", () => {
+        const names = checkNames(paymentPlans);
+        expect(names).toContain("payment_plans_qualifying_merchandise_minor_check");
+        expect(names).toContain("payment_plans_cod_deposit_amount_check");
+        expect(names).toContain("payment_plans_qualifying_product_ids_check");
     });
 });

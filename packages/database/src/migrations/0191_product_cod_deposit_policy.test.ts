@@ -313,6 +313,51 @@ describe("migration 0193_payment_plan_cod_deposit_snapshot", () => {
       exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, qualifying_merchandise_minor, created_at, updated_at) VALUES ('plan_neg', 'o3', 10000, 0, 10000, 'manual', 'pending', -1, 1780000000, 1780000000)");
     }).toThrow();
   });
+
+  it("rejects negative cod_deposit_amount", () => {
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+    applyMigration(sqlite, "0192_product_checkout_authority_fence.sql");
+    applyMigration(sqlite, "0193_payment_plan_cod_deposit_snapshot.sql");
+
+    exec(sqlite, "INSERT INTO orders (id, total_amount_minor, paid_amount_minor, balance_due_minor, currency_code, currency_decimal_places) VALUES ('o4', 10000, 0, 10000, 'BDT', 2)");
+
+    // The configured amount is a snapshot of what the merchant set: a negative
+    // one is not a deposit, so the database refuses the row.
+    expect(() => {
+      exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, cod_deposit_amount, created_at, updated_at) VALUES ('plan_neg_deposit', 'o4', 10000, 0, 10000, 'manual', 'pending', -1, 1780000000, 1780000000)");
+    }).toThrow();
+  });
+
+  it("defaults cod_deposit_amount to 0 for a plan written without one", () => {
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+    applyMigration(sqlite, "0192_product_checkout_authority_fence.sql");
+    applyMigration(sqlite, "0193_payment_plan_cod_deposit_snapshot.sql");
+
+    exec(sqlite, "INSERT INTO orders (id, total_amount_minor, paid_amount_minor, balance_due_minor, currency_code, currency_decimal_places) VALUES ('o5', 10000, 0, 10000, 'BDT', 2)");
+    exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, created_at, updated_at) VALUES ('plan_legacy', 'o5', 10000, 0, 10000, 'online', 'pending', 1780000000, 1780000000)");
+
+    const row = sqlite
+      .prepare("SELECT cod_deposit_amount FROM payment_plans WHERE id = 'plan_legacy'")
+      .get() as Record<string, unknown>;
+    expect(row.cod_deposit_amount).toBe(0);
+  });
+
+  it("refuses qualifying product ids that are not a json array", () => {
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+    applyMigration(sqlite, "0192_product_checkout_authority_fence.sql");
+    applyMigration(sqlite, "0193_payment_plan_cod_deposit_snapshot.sql");
+
+    exec(sqlite, "INSERT INTO orders (id, total_amount_minor, paid_amount_minor, balance_due_minor, currency_code, currency_decimal_places) VALUES ('o6', 10000, 0, 10000, 'BDT', 2)");
+
+    // The snapshot names the products that qualified: it has to be readable
+    // back as json, never a free-form string.
+    expect(() => {
+      exec(sqlite, "INSERT INTO payment_plans (id, order_id, total_amount_minor, deposit_amount_minor, balance_due_minor, kind, status, qualifying_product_ids, created_at, updated_at) VALUES ('plan_bad_ids', 'o6', 10000, 0, 10000, 'manual', 'pending', 'not json', 1780000000, 1780000000)");
+    }).toThrow();
+  });
 });
 
 describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
@@ -385,6 +430,24 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
       CREATE TRIGGER products_checkout_authority_update
       AFTER UPDATE ON products
       FOR EACH ROW EXECUTE FUNCTION scalius_compat."products_checkout_authority_update_fn"();
+    `);
+    // The PostgreSQL profile installs json_valid for every deployment
+    // (packages/database/src/postgres-sqlite-profile.ts); this bare test
+    // database needs it before the snapshot migration's check can use it.
+    await client.query(`
+      CREATE OR REPLACE FUNCTION public.json_valid(input_text text)
+      RETURNS boolean
+      LANGUAGE plpgsql
+      IMMUTABLE
+      STRICT
+      AS $function$
+      BEGIN
+        PERFORM input_text::jsonb;
+        RETURN true;
+      EXCEPTION WHEN others THEN
+        RETURN false;
+      END
+      $function$;
     `);
     for (const file of ["0191_product_cod_deposit_policy.sql", "0192_product_checkout_authority_fence.sql", "0193_payment_plan_cod_deposit_snapshot.sql"]) {
       const migration = readFileSync(join(__dirname, "..", "..", "migrations", "postgres", file), "utf8");
@@ -494,5 +557,18 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
         "INSERT INTO payment_plans (id, order_id, kind, status, qualifying_merchandise_minor) VALUES ('plan_pg_negative_basis', 'o_pg_snapshot', 'manual', 'pending', -1)",
       ),
     ).rejects.toThrow();
+  });
+
+  it("refuses qualifying product ids that are not json on PostgreSQL", async () => {
+    await client.query("INSERT INTO orders (id) VALUES ('o_pg_ids')");
+    await client.query(
+      "INSERT INTO payment_plans (id, order_id, kind, status, qualifying_product_ids) VALUES ('plan_pg_ids', 'o_pg_ids', 'manual', 'pending', '[\"prod_1\"]')",
+    );
+
+    await expect(
+      client.query(
+        "INSERT INTO payment_plans (id, order_id, kind, status, qualifying_product_ids) VALUES ('plan_pg_bad_ids', 'o_pg_ids', 'manual', 'pending', 'not json')",
+      ),
+    ).rejects.toMatchObject({ constraint: "payment_plans_qualifying_product_ids_check" });
   });
 });

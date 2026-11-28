@@ -109,6 +109,12 @@ export const products = sqliteTable(
             "products_customization_schema_check",
             sql`${table.customizationSchema} IS NULL OR (json_valid(${table.customizationSchema}) AND length(${table.customizationSchema}) <= 4096)`,
         ),
+        // The migration's own check (0191), named the same way: the policy is
+        // one of the three the merchant can pick.
+        check(
+            "products_cod_deposit_policy_check",
+            sql`${table.codDepositPolicy} IN ('inherit', 'required', 'exempt')`,
+        ),
         uniqueIndex("products_slug_idx").on(table.slug),
         index("products_category_id_idx").on(table.categoryId),
         index("products_active_idx").on(table.isActive, table.deletedAt),
