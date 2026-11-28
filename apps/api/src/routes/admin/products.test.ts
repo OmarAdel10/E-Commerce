@@ -406,4 +406,68 @@ describe("api/routes/admin/products.ts — codDepositPolicy filter", () => {
         expect(trashed.map((row) => row.id)).toContain(requiredId);
         expect(trashed.map((row) => row.id)).not.toContain(exemptId);
     });
+
+    it("GET /bulk-edit returns codDepositPolicy for each product", async () => {
+        const app = appWithDb();
+        fixture.sqlite.exec(`
+            INSERT OR IGNORE INTO settings (id, category, key, value, type, revision)
+            VALUES ('settings_currency', 'currency', 'document', '{"currencyCode":"BDT","currencySymbol":"BDT"}', 'document', 1);
+            INSERT OR IGNORE INTO shipping_profiles (id, name, free_delivery)
+            VALUES ('shp_default', 'Default', 0);
+            INSERT OR IGNORE INTO categories (id, name, slug) VALUES ('cat_1', 'General', 'general');
+            INSERT OR IGNORE INTO tax_classes (id) VALUES ('tax_1');
+        `);
+        const create = async (name: string, slug: string, codDepositPolicy: string) => {
+            const response = await app.request("/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name,
+                    description: null,
+                    price: 100,
+                    categoryId: "cat_1",
+                    isActive: true,
+                    canonicalPath: `/products/${slug}`,
+                    slug,
+                    media: [],
+                    attributes: [],
+                    additionalInfo: [],
+                    customizationSchema: null,
+                    isGiftCard: false,
+                    metaTitle: null,
+                    metaDescription: null,
+                    noIndex: false,
+                    excludeFromSitemap: false,
+                    productCondition: "new",
+                    codDepositPolicy,
+                }),
+            }, env);
+            expect(response.status).toBe(201);
+            const body = JSON.parse(await response.text()) as { data: { id: string } };
+            return body.data.id;
+        };
+        const requiredId = await create("Required Product", "required-product", "required");
+        const exemptId = await create("Exempt Product", "exempt-product", "exempt");
+        const inheritId = await create("Inherit Product", "inherit-product", "inherit");
+
+        // The bulk editor reads the rows it edits, so every row must say which
+        // deposit policy it carries: the editor writes the policy back.
+        const response = await app.request(
+            `/bulk-edit?ids=${requiredId},${exemptId},${inheritId},prod_missing`,
+            {},
+            env,
+        );
+        expect(response.status).toBe(200);
+        const body = JSON.parse(await response.text()) as {
+            data: { products: Array<{ id: string; codDepositPolicy: string }> };
+        };
+        const policies = new Map(
+            body.data.products.map((product) => [product.id, product.codDepositPolicy]),
+        );
+        expect(policies.get(requiredId)).toBe("required");
+        expect(policies.get(exemptId)).toBe("exempt");
+        expect(policies.get(inheritId)).toBe("inherit");
+        // A product that does not exist is not read back as a row.
+        expect(policies.has("prod_missing")).toBe(false);
+    });
 });
