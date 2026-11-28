@@ -88,8 +88,8 @@ export const bulkBasePatch = (
  * retrying a change the server already applied against a revision it moved
  * past.
  */
-export const productMatchesBasePatch = (row: BasePatch, patch: BasePatch): boolean =>
-  Object.entries(patch).every(([field, value]) => row[field as keyof BasePatch] === value);
+export const productMatchesBasePatch = (row: object, patch: BasePatch): boolean =>
+  Object.entries(patch).every(([field, value]) => (row as Record<string, unknown>)[field] === value);
 
 /**
  * True when a failed write leaves the editor in doubt: no answer arrived, or

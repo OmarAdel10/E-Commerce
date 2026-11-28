@@ -37,20 +37,15 @@ import { useMessages } from "~/i18n";
 import { productBulkEditMessages } from "~/i18n/product-bulk-edit";
 import { productMessages } from "~/i18n/products";
 import {
-  acknowledgeBasePatch,
-  bulkBasePatch,
   captureBulkEditBaseline,
-  changedSkuWeights,
   hasBulkEditChanges,
-  isLostWriteResponse,
-  productHasSkuWeight,
-  productMatchesBasePatch,
   readBulkRow,
   samePricePair,
   type BulkEditBaseline,
   type BulkEditDraft,
   type BulkRowRead,
 } from "./bulk-edit-baseline";
+import { saveBulkProductRow } from "./bulk-edit-save";
 
 type BulkProduct = ApiResult<typeof getApiV1AdminProductsBulkEdit>["products"][number];
 
@@ -203,102 +198,38 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
       // the server still misses instead of repeating a write it already
       // applied against a revision it moved past.
       const start = baseline?.draft ?? base[product.id]!;
-      const acknowledged: BulkEditDraft = { ...start, stock: { ...start.stock }, weight: { ...start.weight } };
-      let revision = baseline?.revision ?? product.aggregateRevision;
-      const persistProgress = () => setBaselines((current) => ({ ...current, [product.id]: { draft: acknowledged, revision } }));
       try {
-        const patch = bulkBasePatch(next, acknowledged, {
-          hasOptions: product.hasOptions,
-          decimalPlaces,
-        });
-        // The revision the baseline came from: a write by another admin since
-        // then makes the guarded write fail instead of overwriting it.
-        if (Object.keys(patch).length > 0) {
-          try {
-            revision = (await apiData(patchApiV1AdminProductsByIdSectionsBySection({
-              path: { id: product.id, section: "base" },
-              body: { section: "base", expectedAggregateRevision: revision, patch } as never,
-            })) as { aggregateRevision: number }).aggregateRevision;
-            Object.assign(acknowledged, acknowledgeBasePatch(acknowledged, next, patch));
-            persistProgress();
-          } catch (error) {
-            // A refusal the server sent is authoritative: the row failed, and
-            // reading the row again would adopt the value another admin wrote
-            // - the weight writes below would then overwrite their change.
-            if (!isLostWriteResponse(error)) throw error;
-            // The write may have committed even though its response was lost.
-            // A fresh row that already holds the patch means the server
-            // applied it: carry on with the remaining edits instead of
-            // repeating a write against a revision the server moved past.
-            const fresh = await freshBulkProduct(product.id);
-            if (fresh.error || !fresh.row || !productMatchesBasePatch(fresh.row, patch)) throw error;
-            revision = fresh.row.aggregateRevision;
-            Object.assign(acknowledged, acknowledgeBasePatch(acknowledged, next, patch));
-            persistProgress();
-          }
-        }
-        // The weights the server holds right now. A weight write must never
-        // overwrite a weight another admin changed since the baseline: the
-        // row fails instead, so the merchant decides what to do with the
-        // newer value.
-        const weightWrites = product.skus.filter((sku) => sku.ships && next.weight[sku.id] !== acknowledged.weight[sku.id]);
-        if (weightWrites.length > 0) {
-          const current = await freshBulkProduct(product.id);
-          if (current.error) throw current.error;
-          if (!current.row) throw new Error(t("bulkEditRowFailed"));
-          if (changedSkuWeights(current.row, weightWrites, acknowledged.weight).length > 0) {
-            throw new Error(t("bulkEditWeightChanged"));
-          }
-        }
-        // Each weight under the revision the last write left.
-        for (const sku of product.skus) {
-          if (!sku.ships || next.weight[sku.id] === acknowledged.weight[sku.id]) continue;
-          const grams = next.weight[sku.id];
-          const rounded = grams === null || grams === undefined ? null : Math.round(grams);
-          try {
-            revision = (await apiData(patchApiV1AdminResourcesProductsByIdVariantsByVariantId({
-              path: { id: product.id, variantId: sku.id },
-              body: { expectedRevision: revision, weightGrams: rounded },
-            }))).product.revision;
-          } catch (error) {
-            // A refusal the server sent is authoritative: the row failed.
-            if (!isLostWriteResponse(error)) throw error;
-            // The write may have committed even though its response was lost.
-            // A fresh row that holds the weight means it landed: carry the
-            // row's revision forward, so the next write - and the merchant's
-            // retry - does not send the revision the server moved past.
-            const fresh = await freshBulkProduct(product.id);
-            if (fresh.error || !fresh.row || !productHasSkuWeight(fresh.row, sku.id, rounded)) throw error;
-            revision = fresh.row.aggregateRevision;
-            // The row the editor holds now is newer than the row it checked
-            // before the first write. The weights that are still pending have
-            // to be checked against it again: another admin may have changed
-            // one of them in between, and the next write would overwrite it.
-            acknowledged.weight[sku.id] = rounded;
-            // Persist the confirmed weight and the fresh revision before the
-            // pending-weight check: a conflict below must not lose the fact
-            // that this write landed.
-            persistProgress();
-            const pendingWeights = product.skus.filter(
-              (entry) => entry.ships && next.weight[entry.id] !== acknowledged.weight[entry.id],
-            );
-            if (changedSkuWeights(fresh.row, pendingWeights, acknowledged.weight).length > 0) {
-              throw new Error(t("bulkEditWeightChanged"));
-            }
-          }
-          acknowledged.weight[sku.id] = rounded;
-          persistProgress();
-        }
-        for (const sku of product.skus) {
-          const newStock = next.stock[sku.id];
-          if (!sku.trackInventory || newStock === acknowledged.stock[sku.id] || newStock === null || newStock === undefined) continue;
-          await apiData(postApiV1AdminInventoryStockSet({
-            body: { variantId: sku.id, newStock, reason: "Bulk edit" },
-            headers: { "idempotency-key": crypto.randomUUID() },
-          }));
-          acknowledged.stock[sku.id] = newStock;
-          persistProgress();
-        }
+        await saveBulkProductRow(
+          product,
+          next,
+          baseline,
+          start,
+          { hasOptions: product.hasOptions, decimalPlaces },
+          {
+            readRow: (id) => freshBulkProduct(id),
+            writeBase: async (id, currentRevision, patch) => (await apiData(patchApiV1AdminProductsByIdSectionsBySection({
+              path: { id, section: "base" },
+              body: { section: "base", expectedAggregateRevision: currentRevision, patch } as never,
+            })) as { aggregateRevision: number }).aggregateRevision,
+            writeWeight: async (id, variantId, currentRevision, grams) => (await apiData(patchApiV1AdminResourcesProductsByIdVariantsByVariantId({
+              path: { id, variantId },
+              body: { expectedRevision: currentRevision, weightGrams: grams },
+            }))).product.revision,
+            writeStock: async (variantId, newStock) => {
+              await apiData(postApiV1AdminInventoryStockSet({
+                body: { variantId, newStock, reason: "Bulk edit" },
+                headers: { "idempotency-key": crypto.randomUUID() },
+              }));
+            },
+          },
+          // Every accepted write moves the baseline forward, so a retry sends
+          // only what the server still misses.
+          (progress) => setBaselines((current) => ({
+            ...current,
+            [product.id]: { draft: progress.acknowledged, revision: progress.revision },
+          })),
+          { rowFailed: t("bulkEditRowFailed"), weightChanged: t("bulkEditWeightChanged") },
+        );
         setEdits((current) => { const { [product.id]: _, ...rest } = current; return rest; });
         setBaselines((current) => { const { [product.id]: _, ...rest } = current; return rest; });
       } catch (error) {
