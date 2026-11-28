@@ -1,32 +1,14 @@
 // packages/core/src/modules/checkout/cart-validation.test.ts
 // Coverage tests for cart-validation.ts codDepositPolicy on product rows
 // (addresses coverage reviewer finding: cart-validation.ts codDepositPolicy untested)
-// Real test that imports resolveStorefrontCartValidationFromRows from cart-validation.ts
-// and verifies codDepositPolicy is passed through from product rows to result.
+// The cart query is checked against a real migrated store: a cart with no
+// products reads no rows, and the deposit policy a product carries comes
+// back with it.
 
 import { describe, expect, it } from "vitest";
 import { createSqliteD1Database } from "@scalius/database/testing/sqlite-d1";
 import { selectStorefrontCartProductRows, resolveStorefrontCartValidationFromRows, presentStorefrontCartValidation } from "./cart-validation";
 import type { StorefrontCartProductRow } from "./cart-validation";
-
-// Verify the module exports are importable and callable.
-describe("cart-validation.ts — codDepositPolicy import", () => {
-    it("selectStorefrontCartProductRows is a function", () => {
-        expect(typeof selectStorefrontCartProductRows).toBe("function");
-    });
-
-    it("selectStorefrontCartProductRows returns empty array for empty input with mock db", async () => {
-        const mockDb = {
-            select: () => ({
-                from: () => ({
-                    where: () => [],
-                }),
-            }),
-        } as any;
-        const rows = await selectStorefrontCartProductRows(mockDb, []);
-        expect(rows).toHaveLength(0);
-    });
-});
 
 describe("cart-validation.ts — codDepositPolicy pass-through", () => {
     it("resolveStorefrontCartValidationFromRows preserves codDepositPolicy from product rows", () => {
@@ -174,6 +156,15 @@ describe("cart-validation.ts — the cart query reads the deposit policy", () =>
             expect(byId.get("cart_required")).toBe("required");
             expect(byId.get("cart_exempt")).toBe("exempt");
             expect(byId.get("cart_inherit")).toBe("inherit");
+        } finally {
+            testDb.sqlite.close();
+        }
+    });
+
+    it("reads no rows for a cart with no products", async () => {
+        const testDb = createSqliteD1Database();
+        try {
+            expect(await selectStorefrontCartProductRows(testDb.db, [])).toEqual([]);
         } finally {
             testDb.sqlite.close();
         }

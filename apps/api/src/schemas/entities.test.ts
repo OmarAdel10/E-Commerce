@@ -2,9 +2,18 @@ import { describe, expect, it } from "vitest";
 import { orderSummarySchema, orderDetailSchema, productSummarySchema, productDetailSchema } from "./entities";
 
 describe("orderSummarySchema — hasUnverifiedManualDeposit", () => {
-    it("includes hasUnverifiedManualDeposit as boolean", () => {
-        const shape = orderSummarySchema.shape;
-        expect(shape.hasUnverifiedManualDeposit).toBeDefined();
+    it("reads the deposit flag as a boolean", () => {
+        const flag = orderSummarySchema.shape.hasUnverifiedManualDeposit;
+        expect(flag.safeParse(true).success).toBe(true);
+        expect(flag.safeParse(false).success).toBe(true);
+    });
+
+    it("refuses a deposit flag that is not a boolean", () => {
+        // The flag says whether an unpaid manual deposit is unverified: a
+        // value that is not a boolean must not pass as one.
+        const flag = orderSummarySchema.shape.hasUnverifiedManualDeposit;
+        expect(flag.safeParse("yes").success).toBe(false);
+        expect(flag.safeParse(1).success).toBe(false);
     });
 });
 

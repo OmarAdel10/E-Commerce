@@ -265,9 +265,9 @@ describe("reviewed storefront manual COD deposit", () => {
       await checkoutDocument.write(fixture.db, {
         checkoutMode: "guest_cod_only",
         codDepositEnabled: true,
-        codDepositMode: "fixed",
-        codDepositAmount: 100,
-        codDepositInstructions: "Pay 100 BDT",
+        codDepositMode: "percentage",
+        codDepositPercent: 50,
+        codDepositInstructions: "Pay half of the qualifying merchandise",
         codDepositDefaultProductPolicy: "selected",
       });
 
@@ -308,11 +308,12 @@ describe("reviewed storefront manual COD deposit", () => {
       };
       expect(response.status, JSON.stringify(body)).toBe(200);
 
-      // mug (required, 30000 BDT) contributes to deposit basis
-      // svc (exempt) does not contribute
-      // Deposit = min(10000 configured, qualifying merchandise) = min(10000, 30000) = 10000
+      // A percentage of the qualifying merchandise, so the amount says which
+      // lines qualified: mug (required, 30000 minor) contributes, svc
+      // (exempt, 50000 minor) does not. Half of 30000 is 15000; a basis that
+      // counted the exempt line too would ask for 40000.
       expect(body.data.manualCodDeposit).toMatchObject({
-        depositMinor: 10000,
+        depositMinor: 15000,
       });
     } finally {
       fixture.close();
