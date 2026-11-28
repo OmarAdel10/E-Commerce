@@ -796,6 +796,45 @@ describe("resolveCodDepositQualifyingMerchandiseMinor", () => {
     expect(value).toBe(10000);
   });
 
+  it("uses the tax-inclusive line price of the authoritative quote as the basis", () => {
+    // The quote prices the line at 11000 with the 1000 tax already inside it:
+    // the deposit basis is that price, never the price plus its tax again.
+    const value = resolveCodDepositQualifyingMerchandiseMinor({
+      quoteLines: [{ lineId: "cart:0:var_default_prod_required", discountMinor: 0 }],
+      cartItems: [{ index: 0, productId: "prod_required", variantId: "var_default_prod_required", quantity: 1, unitPriceMinor: 11000, isGiftCard: false }],
+      productPolicyById: policies,
+      globalDefaultProductPolicy: "all",
+    });
+    expect(value).toBe(11000);
+  });
+
+  it("uses the tax-exclusive line price of the authoritative quote as the basis", () => {
+    // The quote prices the line at 10000 without tax: the deposit basis is
+    // that price, never the price plus a tax the quote did not apply.
+    const value = resolveCodDepositQualifyingMerchandiseMinor({
+      quoteLines: [{ lineId: "cart:0:var_default_prod_required", discountMinor: 0 }],
+      cartItems: [{ index: 0, productId: "prod_required", variantId: "var_default_prod_required", quantity: 1, unitPriceMinor: 10000, isGiftCard: false }],
+      productPolicyById: policies,
+      globalDefaultProductPolicy: "all",
+    });
+    expect(value).toBe(10000);
+  });
+
+  it("never counts shipping or its tax as qualifying merchandise", () => {
+    // The quote also carries the shipping line and the tax on it. Shipping is
+    // not a cart line, so neither it nor its tax enters the basis.
+    const value = resolveCodDepositQualifyingMerchandiseMinor({
+      quoteLines: [
+        { lineId: "cart:0:var_default_prod_required", discountMinor: 0 },
+        { lineId: "shipping:standard", discountMinor: 0 },
+      ],
+      cartItems: [{ index: 0, productId: "prod_required", variantId: "var_default_prod_required", quantity: 1, unitPriceMinor: 10000, isGiftCard: false }],
+      productPolicyById: policies,
+      globalDefaultProductPolicy: "all",
+    });
+    expect(value).toBe(10000);
+  });
+
   it("fails closed when a cart line has no authoritative quote allocation", () => {
     // The cart has a line the quote does not cover: inconsistent pricing data.
     expect(() => resolveCodDepositQualifyingMerchandiseMinor({
