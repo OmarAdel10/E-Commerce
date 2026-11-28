@@ -878,10 +878,10 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       const planRow = planBody.plan ?? planBody.payment_plan ?? planBody;
       // The plan keeps its amounts in minor units; the presentation fields
       // beside them are the currency's major units. The deposit is the amount
-      // the buyer actually paid up front; codDepositAmount is the configured
-      // amount before the qualifying basis caps it.
+      // the buyer actually paid up front; codDepositAmountMinor is the
+      // configured amount in minor units before the qualifying basis caps it.
       const depositMinor = planRow.depositAmount != null ? Math.round(planRow.depositAmount * 100) : null;
-      const configuredDepositMinor = planRow.codDepositAmount ?? null;
+      const configuredDepositMinor = planRow.codDepositAmountMinor ?? null;
       const balanceMinor = planRow.balanceDueMinor ?? (planRow.balanceDue != null ? Math.round(planRow.balanceDue * 100) : null);
       const totalMinor = planRow.totalAmountMinor ?? (planRow.totalAmount != null ? Math.round(planRow.totalAmount * 100) : null);
       assert.strictEqual(depositMinor, EXPECTED_DEPOSIT_MINOR, `expected deposit ${EXPECTED_DEPOSIT_MINOR} minor, got ${JSON.stringify(planRow)}`);

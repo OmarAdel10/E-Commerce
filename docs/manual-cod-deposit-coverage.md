@@ -131,7 +131,7 @@ After the scenarios the suite restores the checkout settings it changed and
 deletes the categories it created, so the store is left as it was found. B6
 asserts the persisted payment plan twice: the deposit that was actually
 charged (`depositAmount`, converted to minor units) and the configured amount
-before the cap (`codDepositAmount`).
+before the cap (`codDepositAmountMinor`).
 
 The suite needs its own migrated state directory: it imports the Egyptian
 delivery locations the store needs, and those locations stay behind because
