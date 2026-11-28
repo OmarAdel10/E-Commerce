@@ -305,8 +305,9 @@ export function resolveManualCodDeposit(
     }
     if (quote.currencyCode !== shopCurrency.code) {
         // The deposit is priced in the store currency, so a cart in another
-        // market currency cannot carry one. Normal COD in that currency stays
-        // available; only the deposit is refused.
+        // market currency cannot carry one. The order is refused: cash on
+        // delivery is withdrawn from the checkout for it, because a checkout
+        // that offers COD must offer it with its deposit terms.
         return {
             terms: null,
             error: new ValidationError("Cash on delivery is unavailable for this order: the manual deposit is priced in the store currency."),
