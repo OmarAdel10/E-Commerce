@@ -127,16 +127,20 @@ with a 60 fee. A preflight checks all of this before the first scenario
 mutates the store and names every missing piece, so a store that cannot run
 the suite fails fast instead of half-way through.
 
-After the scenarios the suite restores the checkout settings it changed and
-deletes the categories it created, so the store is left as it was found. B6
-asserts the persisted payment plan twice: the deposit that was actually
-charged (`depositAmount`, converted to minor units) and the configured amount
-before the cap (`codDepositAmountMinor`).
+After the scenarios the suite restores the checkout settings it changed,
+deletes the categories it created, trashes the products it made and cancels
+the order it placed (an order is never deleted, it is the store's audit
+trail). A cleanup the server refuses is reported rather than swallowed: the
+settings restoration fails the suite, and the fixture cleanup reports through
+the test output. B6 asserts the persisted payment plan twice: the deposit that
+was actually charged (`depositAmount`, converted to minor units) and the
+configured amount before the cap (`codDepositAmountMinor`).
 
-The suite needs its own migrated state directory: it imports the Egyptian
-delivery locations the store needs, and those locations stay behind because
-they are store data, not test fixtures. Run the suite against a disposable
-state directory rather than a shared development store.
+The suite needs its own migrated state directory. It imports the Egyptian
+delivery locations the store needs, and those locations stay behind, because
+they are store data and not test fixtures. The final cleanup step is discarding
+the isolated state directory the suite ran against, so run the suite against a
+disposable state directory rather than a shared development store.
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
@@ -197,6 +201,6 @@ state directory rather than a shared development store.
 | The quote fingerprint does not cover the originally configured deposit amount | The fingerprint covers the deposit amount, balance, percentage and instructions, not the pre-cap configured amount. The capped amount is persisted on the payment plan, so the audit trail keeps it; a fingerprint change would invalidate every outstanding quote and is deferred. |
 | A committed fixture bootstrap for the Egyptian store | The browser acceptance suite asserts the Egyptian store prerequisites (EGP currency, Egypt market, cash on delivery for EG/EGP, a `Standard` EG delivery method at 60) and does not create them. A tracked bootstrap script and a CI job for the browser suite are follow-up work (tracked as a GitHub issue, this repository has no Plane project). |
 | Focused tests for the product list column labels and the create/edit route mapping | Low-priority presentation coverage unrelated to the deposit behavior; deferred. |
-| A cart priced in another market currency loses cash on delivery | The deposit is priced in the store currency, so a cart in another market currency cannot carry one. Cash on delivery is withdrawn from that checkout rather than offered without its deposit terms, because a checkout that offers COD must offer it with its deposit terms. Pairing the COD country with the order currency and market is follow-up work (tracked as GitHub issue #15). |
+| A cart priced in another market currency loses cash on delivery | The deposit is priced in the store currency, so a cart in another market currency cannot carry one. When the cart requires a deposit, cash on delivery is withdrawn from that checkout rather than offered without its deposit terms, because a checkout that offers COD must offer it with its deposit terms. A cart that requires no deposit (every line exempt) keeps the normal cash on delivery eligibility rules. Pairing the COD country with the order currency and market is follow-up work (tracked as GitHub issue #15). |
 | A fixed deposit that leaves an uncollectable balance refuses the order | A merchant-configured amount is kept exactly as configured: it is never rounded up to the currency increment, so a configured 52.50 BDT leaves a balance no courier can collect and cash on delivery is refused for that order instead of the deposit being silently changed. Rounding a configured amount would change what the merchant configured, so refusing the order (rather than rounding it, or lowering the deposit) is the decision this branch takes; the product decision behind it is tracked as GitHub issue #13. |
 | The product list filter scans the products table for the stored policy | The admin list filter and the matching bulk slice read `cod_deposit_policy` with an equality predicate that no index covers. Indexing it needs a new migration, which is outside the scope of this branch; it is tracked as GitHub issue #11. |
