@@ -912,14 +912,14 @@ function PaymentOptionsFields() {
                 onValueChange={(policy) => setValue("codDepositDefaultProductPolicy", policy as "all" | "selected")}
               >
                 <label key="all" className="flex items-start gap-2 py-1 text-body">
-                  <span className="flex h-lh items-center"><RadioGroupItem value="all"/></span>
+                  <span className="flex h-lh items-center"><RadioGroupItem value="all" aria-label={t("codDepositDefaultProductPolicyAll")}/></span>
                   <span>
                     <span className="block font-medium">{t("codDepositDefaultProductPolicyAll")}</span>
                     <span className="block text-muted-foreground">{t("codDepositDefaultProductPolicyAllHelp")}</span>
                   </span>
                 </label>
                 <label key="selected" className="flex items-start gap-2 py-1 text-body">
-                  <span className="flex h-lh items-center"><RadioGroupItem value="selected"/></span>
+                  <span className="flex h-lh items-center"><RadioGroupItem value="selected" aria-label={t("codDepositDefaultProductPolicySelected")}/></span>
                   <span>
                     <span className="block font-medium">{t("codDepositDefaultProductPolicySelected")}</span>
                     <span className="block text-muted-foreground">{t("codDepositDefaultProductPolicySelectedHelp")}</span>
