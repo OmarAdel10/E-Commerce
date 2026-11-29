@@ -166,6 +166,7 @@ export function createGiftCardCheckoutFixture(seedSql = ""): GiftCardCheckoutFix
                 codDepositPercent: 0,
                 codDepositInstructions: options.codDeposit?.instructions ?? "",
                 codDepositDefaultProductPolicy: "all",
+                codEnabled: true,
             }),
             authority.taxAuthority,
             { masterSecret: TEST_MASTER_SECRET },

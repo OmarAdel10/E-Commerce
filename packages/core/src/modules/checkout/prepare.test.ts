@@ -245,6 +245,7 @@ function createMockCheckoutPolicy(
         codDepositMode: depositConfig.codDepositMode ?? "fixed",
         codDepositAmount: depositConfig.codDepositAmount ?? 0,
         codDepositPercent: depositConfig.codDepositPercent ?? 0,
+        codEnabled: true,
         codDepositInstructions: depositConfig.codDepositInstructions ?? "Please deposit to bKash number 01XXXXXXXXX",
         codDepositDefaultProductPolicy: depositConfig.codDepositDefaultProductPolicy ?? "all",
     });

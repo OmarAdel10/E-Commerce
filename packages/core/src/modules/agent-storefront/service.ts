@@ -24,6 +24,7 @@ import {
   resolveBundlePromotionInterplay,
   paymentCountryOf,
   resolveCartPaymentMethods,
+  manualCodDepositApplies,
   resolveManualCodDeposit,
   resolveCodDepositQualifyingMerchandiseWhenApplicable,
   presentStorefrontCartValidation,
@@ -1001,6 +1002,11 @@ export async function quoteAgentStorefrontCheckout(
   assertNoCheckoutRuleErrors(pricing.ruleErrors);
   assertDiscountCodesApplied(pricing.typedCodes);
   const quote = pricing.taxQuote;
+  // Where the order is handed over: the delivery country, else the store's.
+  const paymentCountry = paymentCountryOf(delivery.fulfilment, delivery.address?.countryCode, pricing.storeCountryCode);
+  const abroad = paymentCountry !== null && paymentCountry !== DELIVERY_HIERARCHY_COUNTRY;
+  // A market's own currency may rule a gateway out (`chargeCurrencies`, MARKETS-DESIGN step 6).
+  const foreignCurrency = quote.currencyCode !== projection.money.shopCurrencyCode;
   // Apps narrow and present the methods submit accepts (read only when an
   // app adjusts them, or when a delivery abroad may rule a method out based
   // on the configured provider's country coverage).
@@ -1008,11 +1014,23 @@ export async function quoteAgentStorefrontCheckout(
   const productPolicyById = new Map<string, string | null | undefined>(
     projection.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
   );
+  const readsPaymentMethods = apps.points.has("checkout.payment_methods")
+    || abroad
+    || foreignCurrency
+    || checkoutSettings.codDepositEnabled;
+  const enabledMethods = readsPaymentMethods
+    ? (await getActivePaymentMethods(db, input.credentialEncryptionKey, paymentProviders)).enabledMethods
+    : [];
   // The deposit basis is read only for an order that can pay cash on
   // delivery: an order that cannot never carries deposit terms, so a
   // pricing inconsistency in the deposit policy must not fail its quote.
-  const codDepositApplies = checkoutSettings.codDepositEnabled === true
-    && delivery.fulfilment.allowsCashOnDelivery;
+  const codDepositApplies = manualCodDepositApplies({
+    codDepositEnabled: checkoutSettings.codDepositEnabled === true,
+    allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
+    giftCardsApplied: false,
+    codEnabled: enabledMethods.includes("cod"),
+    codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+  });
   const qualifyingMerchandiseMinor = resolveCodDepositQualifyingMerchandiseWhenApplicable(
     codDepositApplies,
     {
@@ -1033,14 +1051,9 @@ export async function quoteAgentStorefrontCheckout(
     paymentProviders,
     qualifyingMerchandiseMinor,
   );
-  // Where the order is handed over: the delivery country, else the store's.
-  const paymentCountry = paymentCountryOf(delivery.fulfilment, delivery.address?.countryCode, pricing.storeCountryCode);
-  const abroad = paymentCountry !== null && paymentCountry !== DELIVERY_HIERARCHY_COUNTRY;
-  // A market's own currency may rule a gateway out (`chargeCurrencies`, MARKETS-DESIGN step 6).
-  const foreignCurrency = quote.currencyCode !== projection.money.shopCurrencyCode;
   let payment: { methods: Array<{ methodId: string; name: string }>; changed: boolean } | null = null;
-  if (apps.points.has("checkout.payment_methods") || abroad || foreignCurrency || checkoutSettings.codDepositEnabled) {
-    const enabled = (await getActivePaymentMethods(db, input.credentialEncryptionKey, paymentProviders)).enabledMethods;
+  if (readsPaymentMethods) {
+    const enabled = enabledMethods;
     const allowed = resolveCartPaymentMethods(
       manualDeposit.error ? enabled.filter((method) => method !== "cod") : enabled,
       delivery.fulfilment, paymentCountry, paymentProviders, quote.currencyCode,

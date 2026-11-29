@@ -42,6 +42,7 @@ import { createAppLinePricer } from "./app-line-prices";
 import { bundleLineProperties, createCartTransformer, presentTransformedCart, ruleErrorsOnBuyerLines } from "./cart-transform";
 import { assertNoCheckoutRuleErrors, priceStorefrontCheckout } from "./pricing";
 import {
+    manualCodDepositApplies,
     resolveManualCodDeposit,
     resolveCodDepositQualifyingMerchandiseWhenApplicable,
 } from "./manual-cod-deposit";
@@ -212,6 +213,12 @@ export interface StorefrontCheckoutPolicySnapshot {
      * preserves the previous behaviour for existing enabled merchants.
      */
     codDepositDefaultProductPolicy: "all" | "selected";
+    /**
+     * The store enables cash on delivery. The deposit terms are computed for
+     * every order that COULD pay cash on delivery, so the quote the buyer
+     * reviewed and the order the buyer placed agree on them.
+     */
+    codEnabled: boolean;
 }
 
 const STOREFRONT_CHECKOUT_POLICY_SNAPSHOT_PROOF = Symbol("scalius.storefrontCheckoutPolicySnapshot");
@@ -1068,12 +1075,21 @@ export async function createStorefrontOrder(
     const productPolicyById = new Map(
         cartValidation.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
     );
-    // The deposit basis is read only for an order that can pay cash on
+    // The deposit basis is read only for an order that could pay cash on
     // delivery: an order that cannot never carries deposit terms, so a
     // pricing inconsistency in the deposit policy must not fail its order.
-    const codDepositApplies = effectiveSettings?.codDepositEnabled === true
-        && allowsCashOnDelivery
-        && !giftCardsApplied;
+    // The terms are computed for every such order, not only for the ones that
+    // end up paying cash, so the quote the buyer reviewed and the order the
+    // buyer placed agree on them.
+    // The trusted snapshot carries the enabled payment methods; a direct Core
+    // caller without one has no such fact and keeps the old rule.
+    const codDepositApplies = manualCodDepositApplies({
+        codDepositEnabled: effectiveSettings?.codDepositEnabled === true,
+        allowsCashOnDelivery,
+        giftCardsApplied,
+        codEnabled: checkoutPolicySnapshot ? checkoutPolicySnapshot.codEnabled : true,
+        codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+    });
     const qualifying = resolveCodDepositQualifyingMerchandiseWhenApplicable(
         codDepositApplies,
         {

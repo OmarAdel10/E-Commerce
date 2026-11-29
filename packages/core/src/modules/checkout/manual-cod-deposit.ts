@@ -262,6 +262,8 @@ export interface ManualCodDepositApplicability {
     allowsCashOnDelivery: boolean;
     /** Gift cards pay what is left, so the order carries no deposit terms. */
     giftCardsApplied: boolean;
+    /** The buyer can pay by cash on delivery: the method is enabled, or the buyer chose it. */
+    codEnabled: boolean;
     /** What stops cash on delivery in the order's payment country, or null. */
     codCountryIssue: string | null;
 }
@@ -273,11 +275,16 @@ export interface ManualCodDepositApplicability {
  * terms: the order cannot pay cash on delivery at all, so the deposit basis is
  * not read for it either, and a pricing inconsistency in the deposit policy
  * cannot fail a quote that never pays by cash.
+ *
+ * The same holds for a quote that never offers cash on delivery: a store that
+ * switched the method off (or a cart that can only pay another way) carries no
+ * deposit terms, so the deposit basis is not read for it either.
  */
 export function manualCodDepositApplies(input: ManualCodDepositApplicability): boolean {
     return input.codDepositEnabled
         && input.allowsCashOnDelivery
         && !input.giftCardsApplied
+        && input.codEnabled
         && input.codCountryIssue === null;
 }
 
@@ -390,14 +397,18 @@ export function resolveManualCodDeposit(
         // configured percentage times over.
         return { terms: null, error: null };
     }
-    const depositMinor = configuredAmountMinor;
-    if (depositMinor <= 0) {
+    if (configuredAmountMinor <= 0) {
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be greater than zero.") };
     }
     // A merchant-configured amount is kept exactly as configured: an
     // off-increment fixed deposit stays off the increment, and the cash balance
-    // check below then refuses COD for that currency.
-    const cappedDeposit = Math.min(depositMinor, maxQualifyingDeposit);
+    // check below then refuses COD for that currency. The cap binds only when
+    // the configured amount is worth more than the qualifying merchandise:
+    // then the deposit lands on the increment of that value, so the balance
+    // stays collectable.
+    const cappedDeposit = configuredAmountMinor > qualifyingMerchandiseMinor
+        ? maxQualifyingDeposit
+        : configuredAmountMinor;
     if (cappedDeposit >= quote.totalMinor) {
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be less than the order total.") };
     }
@@ -412,7 +423,7 @@ export function resolveManualCodDeposit(
             balanceMinor,
             percent,
             instructions: settings.codDepositInstructions || null,
-            originalAmountMinor: depositMinor,
+            originalAmountMinor: configuredAmountMinor,
         },
         error: null,
     };

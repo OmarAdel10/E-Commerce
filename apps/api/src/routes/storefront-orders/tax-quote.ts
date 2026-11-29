@@ -407,6 +407,7 @@ app.openapi(taxQuoteRoute, async (c) => {
     codDepositEnabled: checkoutSettings.codDepositEnabled === true,
     allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
     giftCardsApplied,
+    codEnabled: paymentMethods.enabledMethods.includes("cod"),
     codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
   });
   const qualifyingMerchandiseMinor = resolveCodDepositQualifyingMerchandiseWhenApplicable(

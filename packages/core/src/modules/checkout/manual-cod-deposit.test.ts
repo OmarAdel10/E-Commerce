@@ -175,6 +175,43 @@ describe("resolveManualCodDeposit", () => {
     });
   });
 
+  it("keeps a configured deposit that does not exceed the qualifying merchandise", () => {
+    // Configured fixed 300.50 BDT (30050 minor) and 300.50 BDT (30050 minor) of
+    // qualifying merchandise: the deposit stays exactly as configured, because
+    // the configured amount is not worth more than the merchandise.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositAmount: 300.5 },
+      baseQuote,
+      shopCurrency,
+      baseCart,
+      providers(),
+      30050,
+    );
+    expect(error).toBeNull();
+    expect(terms).toMatchObject({
+      depositMinor: 30050,
+      balanceMinor: 69950,
+      originalAmountMinor: 30050,
+    });
+  });
+
+  it("refuses an exact deposit whose balance no courier can collect", () => {
+    // The configured amount is kept exactly, so the balance falls below the
+    // cash increment: the cash balance check refuses the order instead of the
+    // deposit being quietly reduced.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositAmount: 300.5 },
+      { totalMinor: 30060, currencyCode: "BDT" },
+      shopCurrency,
+      baseCart,
+      providers("Cash on delivery collects whole taka only."),
+      30050,
+    );
+    expect(terms).toBeNull();
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("whole taka");
+  });
+
   it("accepts a valid percentage deposit on the qualifying value", () => {
     const { terms, error } = call(
       { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 20 },
@@ -969,6 +1006,7 @@ describe("manualCodDepositApplies", () => {
     codDepositEnabled: true,
     allowsCashOnDelivery: true,
     giftCardsApplied: false,
+    codEnabled: true,
     codCountryIssue: null,
   };
 
@@ -986,6 +1024,13 @@ describe("manualCodDepositApplies", () => {
 
   it("carries no deposit terms when gift cards pay the order", () => {
     expect(manualCodDepositApplies({ ...applies, giftCardsApplied: true })).toBe(false);
+  });
+
+  it("carries no deposit terms when cash on delivery is not on offer", () => {
+    // The buyer cannot pay by cash on delivery, so the quote reads no deposit
+    // basis: a pricing inconsistency in the deposit policy cannot fail a quote
+    // that never pays by cash.
+    expect(manualCodDepositApplies({ ...applies, codEnabled: false })).toBe(false);
   });
 
   it("carries no deposit terms in a country cash on delivery does not serve", () => {
