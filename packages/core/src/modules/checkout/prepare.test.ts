@@ -17,7 +17,6 @@ import {
 import { type CreateStorefrontOrderInput, type CreateStorefrontOrderCustomerIdentity } from "@scalius/core/modules/orders";
 import { ValidationError } from "@scalius/core/errors";
 import { PaymentMethod } from "@scalius/database/schema";
-import type { TaxQuote } from "../tax/browser";
 import { markTrustedStorefrontCartValidationResult, markTrustedStorefrontDeliveryPreflightResult, type StorefrontTaxAuthoritySnapshot, markTrustedStorefrontTaxAuthorityForTest } from "@scalius/core/testing/checkout-trust";
 import type { PresentmentMoney } from "@scalius/shared/presentment";
 import { DEFAULT_CURRENCY } from "@scalius/shared/currency";
@@ -127,70 +126,6 @@ function createMockDeliveryPreflight(overrides: Partial<StorefrontDeliveryPrefli
         },
         ...overrides,
     });
-}
-
-/** Minimal valid tax quote with configurable total. */
-function createMockTaxQuote(totalMinor: number = 10500): TaxQuote {
-    return {
-        schemaVersion: 1,
-        calculationVersion: "tax-v1",
-        enabled: true,
-        currencyCode: "BDT",
-        decimalPlaces: 2,
-        displayLabel: "VAT",
-        pricesIncludeTax: false,
-        shippingTaxed: true,
-        settingsVersion: 1,
-        subtotalMinor: 10000,
-        shippingMinor: 500,
-        discountMinor: 0,
-        taxableMinor: 10500,
-        taxMinor: 0,
-        totalMinor,
-        destination: {
-            city: "city_1",
-            zone: "zone_1",
-            area: "area_1",
-            cityName: "Dhaka",
-            zoneName: "Gulshan",
-            areaName: "Gulshan-1",
-        },
-        jurisdiction: {
-            countryCode: "BD",
-            providerId: "system",
-            calculationId: null,
-            addressSource: "shipping",
-        },
-        lines: [
-            {
-                lineId: "line_1",
-                productId: "prod_1",
-                variantId: "var_1",
-                taxClassId: "tax_1",
-                taxClassName: "Standard",
-                unitPriceMinor: 10000,
-                quantity: 1,
-                grossAmountMinor: 10000,
-                discountMinor: 0,
-                taxableAmountMinor: 10000,
-                taxMinor: 0,
-                totalMinor: 10000,
-                components: [],
-                taxRegionId: null,
-            },
-        ],
-        shipping: {
-            taxClassId: "tax_1",
-            taxClassName: "Standard",
-            grossAmountMinor: 500,
-            discountMinor: 0,
-            taxableAmountMinor: 500,
-            taxMinor: 0,
-            totalMinor: 500,
-            components: [],
-            taxRegionId: null,
-        },
-    };
 }
 
 /** Minimal tax authority snapshot for Bangladesh (store country). */
@@ -388,7 +323,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -410,7 +344,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -429,7 +362,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
 
             const input = createMockOrderInput();
 
@@ -453,7 +385,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
 
             const input = createMockOrderInput();
 
@@ -478,7 +409,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             const delivery = createMockDeliveryPreflight({
                 shippingMinor: 0, // no shipping: total equals qualifying
             });
-            const taxQuote = createMockTaxQuote(10000);
 
             const input = createMockOrderInput();
 
@@ -497,7 +427,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
 
             const input = createMockOrderInput();
 
@@ -521,7 +450,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -540,7 +468,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -559,7 +486,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -579,7 +505,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -597,7 +522,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -618,7 +542,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -639,7 +562,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -657,7 +579,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput({ paymentMethod: "stripe" });
 
@@ -683,7 +604,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                     deliveryMethodKind: "delivery",
                 },
             });
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -702,7 +622,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput({
                 giftCards: [{ handle: "gift_1" }],
@@ -739,7 +658,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                 },
             });
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // Still BDT but cart is USD
 
             const input = createMockOrderInput();
 
@@ -769,7 +687,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                 },
             });
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -795,7 +712,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             const delivery = createMockDeliveryPreflight({
                 shippingMinor: 0, // no shipping: qualifying equals total
             });
-            const taxQuote = createMockTaxQuote(10000);
 
             const input = createMockOrderInput();
 
@@ -872,7 +788,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -898,7 +813,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 

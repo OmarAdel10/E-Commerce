@@ -13,6 +13,9 @@ import { describe, expect, it } from "vitest";
 import { wantsOrderCreatedNotification } from "./commit";
 import { createGiftCardCheckoutFixture, DELIVERY, line } from "../../testing/gift-card-checkout";
 
+/** The payload the commit path hands the notification policy. */
+type CommitPayload = Parameters<typeof wantsOrderCreatedNotification>[0];
+
 describe("wantsOrderCreatedNotification", () => {
     it("returns false without notification flag", () => {
         const payload = {
@@ -68,9 +71,9 @@ describe("wantsOrderCreatedNotification", () => {
                     qualifyingProductIds: ["prod_required"],
                     originalAmountMinor: 20000,
                 },
-            } as any,
+            },
             checkoutSideEffects: { orderCreatedNotification: false, metaPurchase: false },
-        } as any;
+        } as unknown as CommitPayload;
 
         expect(wantsOrderCreatedNotification(payload)).toBe(false);
     });
@@ -129,9 +132,9 @@ describe("wantsOrderCreatedNotification", () => {
                     qualifyingProductIds: ["prod_required"],
                     originalAmountMinor: 20000,
                 },
-            } as any,
+            },
             checkoutSideEffects: { orderCreatedNotification: true, metaPurchase: false },
-        } as any;
+        } as unknown as CommitPayload;
 
         expect(wantsOrderCreatedNotification(payload)).toBe(true);
     });
