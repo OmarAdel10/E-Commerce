@@ -252,7 +252,7 @@ export const paymentsMessages = defineMessages({
     codDepositDefaultProductPolicyAll: "ডিফল্টভাবে প্রয়োজনীয়",
     codDepositDefaultProductPolicyAllHelp: "প্রতিটি পণ্যের জন্য ডিপোজিট প্রয়োজন, একে একে ছাড় দেওয়া যায়।",
     codDepositDefaultProductPolicySelected: "শুধুমাত্র নির্বাচিত পণ্য",
-    codDepositDefaultProductPolicySelectedHelp: "শুধু যেসব পণ্যে 'ডিপোজিট প্রয়োজন' চिह্নিত আছে সেগুলোর জন্য ডিপোজিট প্রয়োজন।",
+    codDepositDefaultProductPolicySelectedHelp: "শুধু যেসব পণ্যে 'ডিপোজিট প্রয়োজন' চিহ্নিত আছে সেগুলোর জন্য ডিপোজিট প্রয়োজন।",
     loadFlow: "চেকআউটের পেমেন্ট অপশন",
   },
 });
