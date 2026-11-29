@@ -149,7 +149,7 @@ describe("product-level manual COD deposit acceptance", () => {
   afterEach(() => fixture.close());
 
   describe("Global settings and master switch", () => {
-    it("COD disabled: no deposit even for a required product", async () => {
+    it("Deposit disabled: no deposit even for a required product, cash on delivery stays available", async () => {
       await writeSettings(fixture, { codDepositEnabled: false });
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const app = appWithDb(fixture);

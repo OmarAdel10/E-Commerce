@@ -39,11 +39,24 @@ describe("orderDetailSchema — paymentPlan", () => {
         expect(parsed.success).toBe(true);
     });
 
-    it("rejects a payment plan that misses a field", () => {
-        const parsed = orderDetailSchema.shape.paymentPlan.safeParse({
-            kind: "manual",
-            status: "pending",
-        });
+    it.each([
+        "kind",
+        "status",
+        "totalAmount",
+        "depositAmount",
+        "balanceDue",
+        "balanceDueDate",
+        "depositPaidAt",
+        "balancePaidAt",
+        "createdAt",
+        "updatedAt",
+    ] as const)("rejects a payment plan that misses %s", (field) => {
+        // Every field of the plan is required: one missing field is enough
+        // to refuse the plan, and a plan that misses many fields must not
+        // pass for a complete one.
+        const missing = { ...plan } as Record<string, unknown>;
+        delete missing[field];
+        const parsed = orderDetailSchema.shape.paymentPlan.safeParse(missing);
         expect(parsed.success).toBe(false);
     });
 
