@@ -136,6 +136,33 @@ async function productPolicyPatch(id, policy) {
   assert.ok(res.ok, `deposit policy patch failed: ${res.status} ${JSON.stringify(res.body)}`);
 }
 
+/**
+ * The monetary value in major units, with its sign.
+ *
+ * A locale string like "EGP 360.00" reads as 360, and a negative amount
+ * keeps its minus: a negative deposit can never pass for the positive one
+ * the buyer owes.
+ */
+function parseSignedMajorAmount(text) {
+  const cleaned = String(text ?? "").replace(/\u00a0/g, " ");
+  const match = cleaned.match(/\d[\d\s.,]*/);
+  if (!match) return Number.NaN;
+  const prefix = cleaned.slice(0, cleaned.indexOf(match[0]));
+  const value = Number.parseFloat(match[0].replace(/[\s,]/g, ""));
+  if (!Number.isFinite(value)) return Number.NaN;
+  return /[-−]/.test(prefix) ? -value : value;
+}
+
+async function categoryDelete(id) {
+  // A category delete needs the revision it was read at, exactly like a
+  // product delete: the server refuses a stale one.
+  const current = await adminAuthed(`/api/v1/admin/categories/${encodeURIComponent(id)}`);
+  assert.ok(current.ok, `category GET ${id} failed: ${current.status} ${JSON.stringify(current.body)}`);
+  const category = current.body.data?.category ?? current.body.category ?? current.body.data ?? current.body;
+  assert.ok(Number.isInteger(category?.revision), `the category ${id} carries no revision: ${JSON.stringify(category)}`);
+  return adminAuthed(`/api/v1/admin/categories/${encodeURIComponent(id)}?expectedRevision=${category.revision}`, { method: "DELETE" });
+}
+
 async function waitFor(condition, { timeoutMs = 30000, intervalMs = 500, message } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastError = "";
@@ -223,27 +250,46 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
   });
 
   after(async () => {
-    // Suite-level cleanup (correction #3): restore policy and trash the fixture even on failure.
+    // Suite-level cleanup (correction #3): restore policy and trash the
+    // fixture even on failure. A cleanup the server refuses leaves the store
+    // changed, so every refusal is collected here and fails the suite once
+    // the remaining cleanup steps have run.
+    const cleanupFailures = [];
     if (createdProductId) {
+      // The policy reset and the deletion are separate steps: a refused reset
+      // must not keep the fixture product alive.
       try {
-        await productUpdate(createdProductId, { codDepositPolicy: "inherit" });
-        await productDelete(createdProductId);
-      } catch { /* best-effort cleanup even on failure */ }
+        const restored = await productUpdate(createdProductId, { codDepositPolicy: "inherit" });
+        if (!restored.ok) cleanupFailures.push(new Error(`deposit policy restore failed: ${restored.status} ${JSON.stringify(restored.body)}`));
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
+      try {
+        const deleted = await productDelete(createdProductId);
+        if (!deleted.ok) cleanupFailures.push(new Error(`product cleanup failed: ${deleted.status} ${JSON.stringify(deleted.body)}`));
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
     }
     if (createdCategoryId) {
       try {
-        await adminAuthed(`/api/v1/admin/categories/${encodeURIComponent(createdCategoryId)}`, { method: "DELETE" });
-      } catch { /* best-effort cleanup even on failure */ }
+        const deleted = await categoryDelete(createdCategoryId);
+        if (!deleted.ok) cleanupFailures.push(new Error(`category cleanup failed: ${deleted.status} ${JSON.stringify(deleted.body)}`));
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
     }
     if (secondCategoryId) {
       try {
-        await adminAuthed(`/api/v1/admin/categories/${encodeURIComponent(secondCategoryId)}`, { method: "DELETE" });
-      } catch { /* best-effort cleanup even on failure */ }
+        const deleted = await categoryDelete(secondCategoryId);
+        if (!deleted.ok) cleanupFailures.push(new Error(`second category cleanup failed: ${deleted.status} ${JSON.stringify(deleted.body)}`));
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
     }
     // The suite switched the manual deposit on: the store goes back to the
     // settings it had before the run. A restore the server refuses leaves the
     // store changed, so it fails the suite instead of passing quietly.
-    let restorationFailure = null;
     if (originalCheckoutFlow) {
       try {
         const current = await adminAuthed("/api/v1/admin/settings/checkout-flow");
@@ -253,16 +299,23 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         const restored = await adminAuthed("/api/v1/admin/settings/checkout-flow", { method: "PUT", body: { ...originalBody, expectedRevision: revision } });
         assert.ok(restored.ok, `checkout-flow settings restore failed: ${restored.status} ${JSON.stringify(restored.body)}`);
       } catch (error) {
-        restorationFailure = error;
+        cleanupFailures.push(error);
       }
     }
     try {
       if (adminContext) await adminContext.close();
+    } catch (error) {
+      cleanupFailures.push(error);
     } finally {
       // The browser closes even when the context cleanup fails.
       await browser?.close();
     }
-    if (restorationFailure) throw restorationFailure;
+    if (cleanupFailures.length > 0) {
+      throw new Error([
+        `the suite left the store changed: ${cleanupFailures.length} cleanup step(s) failed`,
+        ...cleanupFailures.map((failure) => `- ${failure.message}`),
+      ].join("\n"), { cause: cleanupFailures[0] });
+    }
   });
 
   // ── B1: Admin product creation with deposit policy ──
@@ -524,12 +577,37 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       // A product with another policy must leave the rows under this filter.
       await productPolicyPatch(createdProductId, "exempt");
       try {
-        await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
-        await page.waitForLoadState("networkidle").catch(() => undefined);
-        await waitFor(
-          () => page.locator(`a[href="/admin/products/${encodeURIComponent(createdProductId)}/edit"]`).count().then((count) => count === 0),
-          { message: "the exempt product leaves the required-policy rows", timeoutMs: 30000 },
-        );
+        // The rows of a list that has not loaded yet are empty, so an absent
+        // row proves nothing on its own. The check waits for the request the
+        // Required filter makes and for its answer: the server list must no
+        // longer carry the fixture, and then the rows must not show it.
+        const filteredResponses = [];
+        const captureFiltered = (response) => {
+          const url = new URL(response.url());
+          if (url.pathname.endsWith("/api/v1/admin/products") && url.searchParams.get("codDepositPolicy") === "required") {
+            filteredResponses.push(response);
+          }
+        };
+        page.on("response", captureFiltered);
+        try {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
+          await page.waitForLoadState("networkidle").catch(() => undefined);
+          await waitFor(() => filteredResponses.length > 0, { message: "the required-policy products request completes", timeoutMs: 30000 });
+          const filteredResponse = filteredResponses[filteredResponses.length - 1];
+          assert.ok(filteredResponse.ok(), `the required-policy products request failed: ${filteredResponse.status()}`);
+          const filteredBody = await filteredResponse.json().catch(() => null);
+          const filteredRows = filteredBody?.data?.products ?? filteredBody?.products ?? [];
+          assert.ok(
+            !filteredRows.some((row) => row.id === createdProductId),
+            `the exempt product must leave the required-policy list, got ${JSON.stringify(filteredRows.map((row) => row.id))}`,
+          );
+          await waitFor(
+            () => page.locator(`a[href="/admin/products/${encodeURIComponent(createdProductId)}/edit"]`).count().then((count) => count === 0),
+            { message: "the exempt product leaves the required-policy rows", timeoutMs: 30000 },
+          );
+        } finally {
+          page.off("response", captureFiltered);
+        }
       } finally {
         await productPolicyPatch(createdProductId, "required");
       }
@@ -603,10 +681,40 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         if (!found) throw new Error(`No deposit-policy combobox found for product "${name}"`);
       }
 
-      // Save via the SaveBar.
-      const bulkSave = page.locator("[data-save-bar] button").filter({ hasText: /^Save$/ });
-      await bulkSave.waitFor({ state: "visible", timeout: 30000 });
-      await bulkSave.click();
+      // Save via the SaveBar. The writes the page makes are recorded: a write
+      // that touches the row the editor was not supposed to change shows up
+      // here, even when the stored value stays the same.
+      const writes = [];
+      const captureWrite = (request) => {
+        if (request.method() === "GET" || request.method() === "HEAD") return;
+        writes.push({ method: request.method(), url: request.url(), body: request.postData() ?? "" });
+      };
+      page.on("request", captureWrite);
+      try {
+        const bulkSave = page.locator("[data-save-bar] button").filter({ hasText: /^Save$/ });
+        await bulkSave.waitFor({ state: "visible", timeout: 30000 });
+        await bulkSave.click();
+
+        // The save is done when its writes stop.
+        await waitFor(() => writes.length > 0, { message: "the bulk save writes the changed row", timeoutMs: 30000 });
+        await waitFor(async () => {
+          const before = writes.length;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          return writes.length === before;
+        }, { message: "the bulk save writes settle", timeoutMs: 30000 });
+
+        // The changed row was written.
+        assert.ok(
+          writes.some((write) => write.url.includes(createdProductId)),
+          `the bulk editor must write the changed row ${createdProductId}, got ${JSON.stringify(writes)}`,
+        );
+        // The unchanged row was not: the editor must not write a row whose
+        // policy already held the chosen value.
+        const untouchedWrites = writes.filter((write) => write.url.includes(secondId) || write.body.includes(secondId));
+        assert.deepEqual(untouchedWrites, [], `the bulk editor must not write the unchanged row ${secondId}`);
+      } finally {
+        page.off("request", captureWrite);
+      }
 
       // Verify persistence via API: the changed row is saved, the untouched row
       // keeps its own policy.
@@ -681,8 +789,8 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
 
       // Exact monetary assertions in minor units (correction #4): never accept 360 and 3600 as equivalent.
       const totalText = await page.locator("#total").innerText();
-      const totalMajor = parseFloat(totalText.replace(/[^0-9.,]/g, "").replace(",", ""));
-      assert.strictEqual(totalMajor, PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR, `expected cart total ${PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR}, got ${totalMajor}`);
+      const totalMajor = parseSignedMajorAmount(totalText);
+      assert.strictEqual(totalMajor, PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR, `expected cart total ${PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR}, got ${totalText}`);
 
       // Verify the COD deposit is required for this product.
       const bodyText = await page.locator("body").innerText();
@@ -710,6 +818,19 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
     let orderId = null;
     let bodyFailure = null;
     let cleanupFailure = null;
+    // The placement response is the committed order: the redirect is checked
+    // against the id it carries, so a redirect to another order cannot pass
+    // for this one. The body is read through the route handler because the
+    // page navigates to the receipt as soon as the order is placed, and the
+    // browser then drops the body of the finished request. The request still
+    // goes to the real server and the real answer is passed through unchanged.
+    let placement = null;
+    await context.route("**/api/checkout/create-order", async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      placement = { status: response.status(), body };
+      await route.fulfill({ response, body });
+    });
     try {
       // The store under test must be the Egyptian one, otherwise the amounts
       // below would fit any store: the EGP currency, the Egypt market, cash
@@ -761,8 +882,8 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
 
       // Verify exact deposit/balance before placing.
       const totalText = await page.locator("#total").innerText();
-      const totalMajor = parseFloat(totalText.replace(/[^0-9.,]/g, "").replace(",", ""));
-      assert.strictEqual(totalMajor, PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR, `expected cart total ${PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR}, got ${totalMajor}`);
+      const totalMajor = parseSignedMajorAmount(totalText);
+      assert.strictEqual(totalMajor, PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR, `expected cart total ${PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR}, got ${totalText}`);
 
       // Fill mandatory checkout fields — assert each exists before filling (correction #8).
       const nameInput = page.locator("#customerName");
@@ -805,8 +926,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       await page.evaluate(() => window.cartTotalsSettled?.()).catch(() => {});
       await waitFor(async () => {
         const text = await page.locator("#total").innerText();
-        const major = parseFloat(text.replace(/[^0-9.,]/g, "").replace(",", ""));
-        return major === PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR;
+        return parseSignedMajorAmount(text) === PRODUCT_PRICE_MAJOR + SHIPPING_MAJOR;
       }, { message: "cart total keeps the chosen delivery fee", timeoutMs: 30000 });
 
       // The cart's own button: the storefront moves the buyer to the payment
@@ -861,10 +981,10 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
             };
           });
         });
-        const amount = (row) => {
-          const match = row.value.match(/\d[\d,]*(?:\.\d+)?/);
-          return match ? Number(match[0].replace(/,/g, "")) : Number.NaN;
-        };
+        // The amount keeps its sign, so a negative deposit can never read as
+        // the positive one the buyer owes. The deposit and the balance are
+        // compared separately, each in its own labelled row.
+        const amount = (row) => parseSignedMajorAmount(row.value);
         depositRow = rows.find((row) => row.visible && row.label === DEPOSIT_ROW_LABEL && amount(row) === DEPOSIT_FIXED_MAJOR) ?? null;
         balanceRow = rows.find((row) => row.visible && row.label === BALANCE_ROW_LABEL && amount(row) === EXPECTED_BALANCE_MINOR / 100) ?? null;
         return Boolean(depositRow && balanceRow);
@@ -886,6 +1006,16 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         await payButton.click();
       }
 
+      // The placement response comes before the redirect: read the committed
+      // order id from it, then require the redirect to name that same order.
+      await waitFor(() => placement !== null, { message: "the order placement response arrives", timeoutMs: 90000 });
+      assert.ok(placement.status >= 200 && placement.status < 300, `order placement failed: ${placement.status} ${placement.body.slice(0, 200)}`);
+      let placementPayload = null;
+      try { placementPayload = placement.body ? JSON.parse(placement.body) : null; } catch { placementPayload = null; }
+      assert.ok(placementPayload, `the placement response carried no body: ${placement.status} ${placement.body.slice(0, 200)}`);
+      const placedOrderId = placementPayload?.data?.id ?? placementPayload?.orderId ?? placementPayload?.id ?? placementPayload?.order?.id ?? null;
+      assert.ok(placedOrderId, `the placement response carried no order id: ${JSON.stringify(placementPayload)}`);
+
       // Wait for navigation to order-success.
       await waitFor(async () => {
         return page.url().includes("/order-success");
@@ -899,6 +1029,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
 
       orderId = new URL(finalUrl).searchParams.get("orderId");
       assert.ok(orderId, "order-success should carry an orderId");
+      assert.strictEqual(orderId, placedOrderId, `the redirect must name the placed order ${placedOrderId}, got ${orderId}`);
 
       // The placed order itself: an Egyptian cash order in EGP.
       const order = await adminAuthed(`/api/v1/admin/orders/${encodeURIComponent(orderId)}`);
@@ -933,7 +1064,9 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       assert.strictEqual(planRow.kind, "manual", `expected a manual cash plan, got ${JSON.stringify(planRow.kind)}`);
       assert.strictEqual(planRow.status, "pending", `expected a pending plan, got ${JSON.stringify(planRow.status)}`);
       assert.strictEqual(planRow.qualifyingMerchandiseMinor, PRODUCT_PRICE_MAJOR * 100, `expected qualifying merchandise ${PRODUCT_PRICE_MAJOR * 100} minor, got ${JSON.stringify(planRow.qualifyingMerchandiseMinor)}`);
-      const qualifyingProductIds = JSON.parse(planRow.qualifyingProductIds ?? "[]");
+      // The plan names the qualifying products as a list.
+      const qualifyingProductIds = planRow.qualifyingProductIds ?? [];
+      assert.ok(Array.isArray(qualifyingProductIds), `the plan must carry the qualifying product ids as a list, got ${JSON.stringify(planRow.qualifyingProductIds)}`);
       assert.ok(qualifyingProductIds.includes(createdProductId), `the plan must qualify the fixture product ${createdProductId}, got ${JSON.stringify(qualifyingProductIds)}`);
     } catch (error) {
       bodyFailure = error;
