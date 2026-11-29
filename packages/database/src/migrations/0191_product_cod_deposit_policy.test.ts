@@ -550,10 +550,17 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
     }
   });
   afterAll(async () => {
-    // The shims this test installed go away with it: a shared test database
-    // keeps the definitions it had.
-    for (const statement of dropStatements) await client.query(statement);
-    await client.end();
+    try {
+      // The snapshot constraint on the temporary payment plans table uses
+      // the shims, so the table goes first: a function cannot be dropped
+      // while an object still depends on it.
+      await client.query("DROP TABLE IF EXISTS pg_temp.payment_plans");
+      // The shims this test installed go away with it: a shared test database
+      // keeps the definitions it had.
+      for (const statement of dropStatements) await client.query(statement);
+    } finally {
+      await client.end();
+    }
   });
 
   it("adds cod_deposit_policy column to products", async () => {
