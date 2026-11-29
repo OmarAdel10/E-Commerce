@@ -118,9 +118,9 @@ describe("agent storefront manual COD deposit", () => {
       await checkoutDocument.write(fixture.db, {
         checkoutMode: "guest_cod_only",
         codDepositEnabled: true,
-        codDepositMode: "fixed",
-        codDepositAmount: 100,
-        codDepositInstructions: "Pay 100 BDT",
+        codDepositMode: "percentage",
+        codDepositPercent: 25,
+        codDepositInstructions: "Pay 25 percent",
         codDepositDefaultProductPolicy: "selected",
       });
 
@@ -131,11 +131,12 @@ describe("agent storefront manual COD deposit", () => {
 
       // mug (required, 30000 minor = 300 BDT) contributes to deposit basis
       // svc (exempt) does not contribute
-      // Deposit = min(10000 configured, qualifying merchandise) = min(10000, 30000) = 10000
+      // Deposit = 25 percent of the qualifying merchandise = 25 percent of
+      // 30000 = 7500. The exempt service in the basis would make it 20000.
       expect(quote.manualCodDeposit).toMatchObject({
-        depositMinor: 10000,
+        depositMinor: 7500,
         // Order total = mug 30000 + svc 50000 + shipping 6000 = 86000
-        balanceMinor: 76000,
+        balanceMinor: 78500,
       });
 
       // The committed plan must record the qualifying basis, so a leak of the
@@ -154,12 +155,12 @@ describe("agent storefront manual COD deposit", () => {
       expect(placed.response.paymentMethod).toBe("cod");
       expect(fixture.one("SELECT deposit_amount_minor, balance_due_minor, total_amount_minor, qualifying_merchandise_minor, qualifying_product_ids, cod_deposit_amount FROM payment_plans"))
         .toEqual({
-          deposit_amount_minor: 10000,
-          balance_due_minor: 76000,
+          deposit_amount_minor: 7500,
+          balance_due_minor: 78500,
           total_amount_minor: 86000,
           qualifying_merchandise_minor: 30000,
           qualifying_product_ids: '["p_mug"]',
-          cod_deposit_amount: 10000,
+          cod_deposit_amount: 7500,
         });
     } finally {
       fixture.close();
