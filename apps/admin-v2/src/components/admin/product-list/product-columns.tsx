@@ -3,6 +3,7 @@ import { toast } from "~/lib/toast";
 import { mediaImageUrl } from "@scalius/shared/media-variants";
 import { cn } from "@scalius/shared/utils";
 import { ProductStatusBadge } from "./ProductStatusBadge";
+import { depositPolicyLabel } from "./deposit-policy-label";
 import type { ColumnDef } from "~/components/admin/data-table/table-config";
 import { localeWidth } from "~/components/admin/data-table/column-layout";
 import type { ExtraAction } from "~/components/admin/data-table/DataTableRowActions";
@@ -187,15 +188,11 @@ export function getProductColumns(opts: {
       id: "codDepositPolicy",
       header: t("columnDepositPolicy"),
       meta: { minWidth: 120 },
-      cell: ({ row }) => {
-        const policy = row.original.codDepositPolicy;
-        const label = policy === "required"
-          ? t("depositPolicyRequired")
-          : policy === "exempt"
-            ? t("depositPolicyExempt")
-            : t("depositPolicyInherit");
-        return <span className="block truncate text-muted-foreground text-caption">{label}</span>;
-      },
+      cell: ({ row }) => (
+        <span className="block truncate text-muted-foreground text-caption">
+          {depositPolicyLabel(row.original.codDepositPolicy)}
+        </span>
+      ),
       enableSorting: false,
     },
     ...(opts.extra ?? []),
