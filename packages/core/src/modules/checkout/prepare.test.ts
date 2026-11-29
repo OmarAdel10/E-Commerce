@@ -82,6 +82,8 @@ function createMockCartValidation(overrides: Partial<StorefrontCartValidationRes
                 discountType: "percentage",
                 discountAmountMinor: 0,
                 freeDelivery: false,
+                shippingProfileId: "profile_1",
+                defaultWeightGrams: 500,
                 isGiftCard: false,
                 customizationSchema: null,
                 taxClassId: "tax_1",
@@ -397,7 +399,10 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             );
         });
 
-        it("rejects negative deposit amount (caught by toMinor validation)", async () => {
+        it("rejects a negative stored deposit amount as a corrupt setting", async () => {
+            // A merchant can only save a deposit of zero or more, so a stored
+            // negative amount is corrupt: the order is refused with the
+            // deposit message, not with a money error.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
@@ -412,7 +417,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             await expect(
                 createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
             ).rejects.toThrow(
-                "Money amount must be finite and non-negative.",
+                "Cash on delivery is unavailable for this order: the deposit amount is not a valid amount.",
             );
         });
 
@@ -602,7 +607,10 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             expect(result.commitPayload.codDeposit?.amountMinor).toBe(9900);
         });
 
-        it("leaves a positive balance when percentage would reach qualifying (100% of qualifying 10000 -> 9900 minor)", async () => {
+        it("refuses the order when the stored percentage is outside 1-99", async () => {
+            // A merchant can only configure 1-99 percent, so a stored 100 is a
+            // corrupt setting: the order is refused instead of taking a share
+            // the merchant never set.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
@@ -614,10 +622,11 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
 
             const input = createMockOrderInput();
 
-            const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
-
-            // manualCodPercentageDepositMinor leaves one increment below the basis
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(9900);
+            await expect(
+                createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
+            ).rejects.toThrow(
+                "Cash on delivery is unavailable for this order: the deposit percentage must be a whole number between 1 and 99.",
+            );
         });
     });
 
@@ -797,13 +806,15 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             );
         });
 
-        it("caps percentage deposit at totalMinor - step when percentage would equal or exceed total (2 BDT = 200 minor, 100% capped at 100)", async () => {
+        it("caps percentage deposit at totalMinor - step when percentage would equal or exceed total (2 BDT = 200 minor, 99% capped at 100)", async () => {
             // Use BDT with totalMinor = 200 (2 BDT) to test the cap logic
-            // percent = 100 would give ceil(200 * 100 / 100) = 200, but cap is totalMinor - step = 100
+            // percent = 99 gives ceil(200 * 99 / 100) = 198, rounded up to the
+            // 100 minor step = 200, which is the whole basis, so the deposit
+            // leaves one increment below it.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
-                codDepositPercent: 100, // Would be 100% but schema limits to 1-99; testing cap logic
+                codDepositPercent: 99,
             });
             // Create cart with 2 BDT subtotal (200 minor) and 0 shipping
             const cart = createMockCartValidation({
@@ -843,7 +854,8 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
 
             const input = createMockOrderInput();
 
-            // ceil(200 * 100 / 100) = 200, ceil to step 100 = 200, cap = 200 - 100 = 100
+            // ceil(200 * 99 / 100) = 198, ceil to step 100 = 200, one increment
+            // below the basis = 100
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
             expect(result.commitPayload.codDeposit?.amountMinor).toBe(100);
