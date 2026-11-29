@@ -52,7 +52,8 @@ default market equal to the current store.
 - A payment method that cannot charge the market currency is either hidden
   for that market or charges the shop currency with the checkout stating the
   charged amount (Shopify's display-only trap made explicit). COD charges
-  the market currency (BDT, EGP).
+  the market currency (BDT, EGP). The built-in cash on delivery declares no
+  charge currencies, so its only rule is the country rule (below).
 - Payment transactions store `settlement_currency`, `settlement_amount_minor`,
   `settlement_rate`, and `exchange_adjustment_minor` (Shopify's
   `currencyExchangeAdjustment`). Refunds are always in the presentment
