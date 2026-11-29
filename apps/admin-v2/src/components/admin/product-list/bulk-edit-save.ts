@@ -159,7 +159,19 @@ export async function saveBulkProductRow(
   const start = baseline?.draft ?? loaded;
   const acknowledged: BulkEditDraft = { ...start, stock: { ...start.stock }, weight: { ...start.weight } };
   let revision = baseline?.revision ?? product.aggregateRevision;
-  const persistProgress = () => onProgress({ acknowledged, revision });
+  // Every report is a snapshot of what the server holds at that moment: a
+  // report the editor kept must not change when a later write moves the row
+  // on, so the reported values are copied, not shared.
+  const persistProgress = () =>
+    onProgress({
+      acknowledged: {
+        ...acknowledged,
+        pair: { ...acknowledged.pair },
+        stock: { ...acknowledged.stock },
+        weight: { ...acknowledged.weight },
+      },
+      revision,
+    });
 
   const patch = bulkBasePatch(next, acknowledged, options);
   // The revision the baseline came from: a write by another admin since

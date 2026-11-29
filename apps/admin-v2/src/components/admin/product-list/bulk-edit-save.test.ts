@@ -339,6 +339,46 @@ describe("saveBulkProductRow", () => {
     expect(last?.revision).toBe(5);
   });
 
+  it("keeps an earlier progress report unchanged when the row moves on", async () => {
+    // Every report the save makes is a snapshot of what the server held at
+    // that moment: a report the editor kept must not change when a later
+    // write moves the row on.
+    const writeBase = vi.fn().mockResolvedValue(5);
+    const writeWeight = vi.fn().mockResolvedValue(6);
+    const writeStock = vi.fn().mockResolvedValue(undefined);
+    const readRow = vi.fn().mockResolvedValue({ row: product(), error: null });
+    const progress: BulkSaveProgress[] = [];
+
+    const result = await saveBulkProductRow(
+      product(),
+      draft({
+        pair: { price: 350, compareAt: null },
+        codDepositPolicy: "required",
+        stock: { sku_1: 7 },
+        weight: { sku_1: 150 },
+      }),
+      undefined,
+      draft(),
+      options,
+      { readRow, writeBase, writeWeight, writeStock },
+      (step) => progress.push(step),
+      messages,
+    );
+
+    expect(progress).toHaveLength(3);
+    // The first report keeps the values the server held before the later
+    // writes moved the row on.
+    expect(progress[0]?.acknowledged.pair.price).toBe(350);
+    expect(progress[0]?.acknowledged.weight.sku_1).toBe(100);
+    expect(progress[0]?.acknowledged.stock.sku_1).toBe(5);
+    expect(progress[1]?.acknowledged.weight.sku_1).toBe(150);
+    expect(progress[1]?.acknowledged.stock.sku_1).toBe(5);
+    expect(progress[2]?.acknowledged.stock.sku_1).toBe(7);
+    // The row the editor keeps carries the last write.
+    expect(result.acknowledged.weight.sku_1).toBe(150);
+    expect(result.acknowledged.stock.sku_1).toBe(7);
+  });
+
   it("keeps a refusal the server sent authoritative", async () => {
     // A conflict is an answer: the editor never reads the row again to
     // reconcile it, because the fresh row could carry another admin's write.
