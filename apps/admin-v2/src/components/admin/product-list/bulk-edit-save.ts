@@ -118,9 +118,13 @@ export const baseFieldChangedByAnotherAdmin = (
   if (!("codDepositPolicy" in patch) && row.codDepositPolicy !== undefined && row.codDepositPolicy !== was.codDepositPolicy) {
     return true;
   }
-  if (!("price" in patch) && row.price !== undefined && row.price !== null) {
+  if (!("price" in patch) && row.price !== undefined) {
     const discounted = row.discountType === "flat" ? (row.discountAmount ?? 0) > 0 : (row.discountPercentage ?? 0) > 0;
-    const freshPair = pairFromStored(row.price, discounted ? salePrice(row.price, row) : null);
+    // A price another admin cleared reads as no price: it is compared with
+    // the baseline like any other price, so a cleared price never passes for
+    // an unchanged one.
+    const sale = row.price === null || !discounted ? null : salePrice(row.price, row);
+    const freshPair = pairFromStored(row.price, sale);
     if (!samePricePair(freshPair, was.pair)) return true;
   }
   return false;

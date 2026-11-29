@@ -109,6 +109,19 @@ describe("bulk-edit-baseline", () => {
     expect(acknowledged.codDepositPolicy).toBe("exempt");
   });
 
+  it("does not share the price pair with the draft it acknowledges", () => {
+    // The acknowledged draft never holds the merchant's own pair object, so
+    // a later edit of that draft cannot rewrite the values the editor
+    // believes the server holds.
+    const was = draft();
+    const next = draft({ pair: { price: 400, compareAt: null } });
+    const acknowledged = acknowledgeBasePatch(was, next, { price: 400 });
+
+    expect(acknowledged.pair).toEqual({ price: 400, compareAt: null });
+    expect(acknowledged.pair).not.toBe(next.pair);
+    expect(acknowledged.pair).not.toBe(was.pair);
+  });
+
   it("recognises a patch the server already applied", () => {
     const patch = { codDepositPolicy: "required", isActive: false } as const;
     expect(productMatchesBasePatch({ codDepositPolicy: "required", isActive: false }, patch)).toBe(true);

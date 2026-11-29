@@ -221,7 +221,9 @@ export const samePricePair = (a: PricePair, b: PricePair): boolean => a.price ==
 export const acknowledgeBasePatch = (was: BulkEditDraft, next: BulkEditDraft, patch: Record<string, unknown>): BulkEditDraft => ({
   ...was,
   isActive: "isActive" in patch ? next.isActive : was.isActive,
-  pair: "price" in patch ? next.pair : was.pair,
+  // The pair is copied, so the acknowledged draft never shares it with the
+  // merchant's draft or with the baseline it replaces.
+  pair: { ...("price" in patch ? next.pair : was.pair) },
   profileId: "shippingProfileId" in patch ? next.profileId : was.profileId,
   codDepositPolicy: "codDepositPolicy" in patch ? next.codDepositPolicy : was.codDepositPolicy,
 });

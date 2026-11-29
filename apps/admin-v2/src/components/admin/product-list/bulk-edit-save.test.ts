@@ -189,6 +189,102 @@ describe("saveBulkProductRow", () => {
     ).rejects.toThrow(messages.rowChanged);
   });
 
+  it("fails the row when another admin changed the deposit policy while the base write was in flight", async () => {
+    // The base write carried the price alone, so the fresh row holds the
+    // price the editor wrote. Another admin changed the deposit policy in
+    // between: carrying the newer revision forward would let the next write
+    // overwrite their policy without a conflict, so the row fails instead.
+    const writeBase = vi.fn().mockRejectedValue(new TypeError("network"));
+    const readRow = vi.fn().mockResolvedValue({
+      row: product({
+        aggregateRevision: 5,
+        price: 250,
+        discountType: "flat",
+        discountAmount: 0,
+        discountPercentage: 0,
+        codDepositPolicy: "required",
+      }),
+      error: null,
+    });
+    const writeWeight = vi.fn();
+
+    await expect(
+      saveBulkProductRow(
+        product(),
+        draft({ pair: { price: 250, compareAt: null }, weight: { sku_1: 150 } }),
+        undefined,
+        draft(),
+        options,
+        { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+        () => {},
+        messages,
+      ),
+    ).rejects.toThrow(messages.rowChanged);
+
+    // The row stops here: no weight goes out under a revision the editor
+    // does not hold.
+    expect(writeWeight).not.toHaveBeenCalled();
+  });
+
+  it("fails the row when another admin cleared the price while the base write was in flight", async () => {
+    // Another admin cleared the price while the write was in flight. A price
+    // of no price is a change like any other: the row fails instead of
+    // carrying the newer revision forward over the cleared price.
+    const writeBase = vi.fn().mockRejectedValue(new TypeError("network"));
+    const readRow = vi.fn().mockResolvedValue({
+      row: product({ aggregateRevision: 5, codDepositPolicy: "required", price: null }),
+      error: null,
+    });
+    const writeWeight = vi.fn();
+
+    await expect(
+      saveBulkProductRow(
+        product(),
+        draft({ codDepositPolicy: "required", weight: { sku_1: 150 } }),
+        undefined,
+        draft(),
+        options,
+        { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+        () => {},
+        messages,
+      ),
+    ).rejects.toThrow(messages.rowChanged);
+
+    expect(writeWeight).not.toHaveBeenCalled();
+  });
+
+  it("fails the row when another admin cleared the price while the weight write was in flight", async () => {
+    // The weight write landed, but another admin cleared the price in
+    // between: the revision the fresh row carries is newer than the baseline
+    // the editor holds, so the row fails instead of carrying it forward.
+    const writeBase = vi.fn().mockResolvedValue(5);
+    const readRow = vi.fn()
+      .mockResolvedValueOnce({ row: product(), error: null })
+      .mockResolvedValueOnce({
+        row: product({
+          aggregateRevision: 6,
+          codDepositPolicy: "required",
+          price: null,
+          skus: [{ id: "sku_1", ships: true, trackInventory: true, onHand: 5, weightGrams: 150 }],
+        }),
+        error: null,
+      });
+    const writeWeight = vi.fn().mockRejectedValue(new TypeError("network"));
+
+    await expect(
+      saveBulkProductRow(
+        product(),
+        draft({ codDepositPolicy: "required", weight: { sku_1: 150 } }),
+        undefined,
+        draft(),
+        options,
+        { readRow, writeBase, writeWeight, writeStock: vi.fn() },
+        () => {},
+        messages,
+      ),
+    ).rejects.toThrow(messages.rowChanged);
+  });
+
   it("keeps a discounted row another admin did not change", async () => {
     // The row carries a flat discount, so what customers pay is the base
     // price minus the amount. The row the server holds is the same row, so
