@@ -289,6 +289,8 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const response = await placeOrder(app, first, "cr_accept_stale_0002");
       expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body).toMatchObject({ error: { code: "storefront_checkout_quote_conflict" } });
       expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
     });
   });
@@ -395,8 +397,11 @@ describe("product-level manual COD deposit acceptance", () => {
         webhookSecret: "fixture-card-webhook",
       }, { encryptionKey });
 
-      // Card quote: COD not offered as a method; manual deposit terms are informational.
+      // The store offers both methods, so the quote carries the deposit
+      // terms: cash on delivery is offered beside the card.
       const cardQuote = await quote(app, [{ ...MUG, quantity: 1 }], { cod: false });
+      expect(cardQuote.allowedPaymentMethods).toContain("cod");
+      expect(cardQuote.allowedPaymentMethods).toContain("stripe");
       expect(cardQuote.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 31000 });
       expect(cardQuote.totalMinor).toBe(36000);
 
