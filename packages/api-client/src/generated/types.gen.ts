@@ -60469,7 +60469,7 @@ export type GetApiV1AdminOrdersByIdPaymentsResponses = {
                 status: string;
                 codDepositAmountMinor: number;
                 qualifyingMerchandiseMinor: number;
-                qualifyingProductIds: string | null;
+                qualifyingProductIds: Array<string> | null;
                 createdAt: string | number;
                 updatedAt: string | number;
             } | null;

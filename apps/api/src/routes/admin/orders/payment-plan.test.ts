@@ -56,7 +56,8 @@ describe("admin order payment-plan reads", () => {
       expect(paymentsBody.data.plan).toMatchObject({
         codDepositAmountMinor: 10000,
         qualifyingMerchandiseMinor: 30000,
-        qualifyingProductIds: '["p_mug"]',
+        // The ids arrive as the array they are, not as a JSON string.
+        qualifyingProductIds: ["p_mug"],
       });
 
       fixture.sqlite.prepare("UPDATE payment_plans SET status = 'deposit_paid' WHERE order_id = ?").run(orderId);

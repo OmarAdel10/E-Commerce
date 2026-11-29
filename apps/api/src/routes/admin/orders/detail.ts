@@ -167,6 +167,25 @@ const orderPaymentSchema = z.object({
     }),
 });
 
+/**
+ * The product ids the plan snapshotted, as the array the domain carries.
+ *
+ * The column stores the ids as a JSON array; the response hands them over as
+ * the array they are, so a reader never parses a string to learn which
+ * products qualified. A stored value that is not an array of strings reads as
+ * no ids at all.
+ */
+function qualifyingProductIdsFromColumn(value: string | null | undefined): string[] | null {
+    if (value === null || value === undefined) return null;
+    try {
+        const parsed: unknown = JSON.parse(value);
+        if (!Array.isArray(parsed)) return null;
+        return parsed.filter((entry): entry is string => typeof entry === "string");
+    } catch {
+        return null;
+    }
+}
+
 const paymentPlanSchema = z.object({
     id: z.string(),
     orderId: z.string(),
@@ -183,8 +202,8 @@ const paymentPlanSchema = z.object({
     codDepositAmountMinor: z.number(),
     /** The qualifying merchandise value the deposit was calculated from, in minor units. */
     qualifyingMerchandiseMinor: z.number(),
-    /** The JSON array of product ids that qualified for the deposit. */
-    qualifyingProductIds: z.string().nullable(),
+    /** The product ids that qualified for the deposit. */
+    qualifyingProductIds: z.array(z.string()).nullable(),
     createdAt: z.union([z.string(), z.number()]),
     updatedAt: z.union([z.string(), z.number()]),
 }).nullable();
@@ -793,7 +812,7 @@ app.openapi(getPaymentsRoute, (async (c: AdminRouteContext<typeof getPaymentsRou
             review: paymentReviewFromMetadata(metadata),
         })),
         plan: plan
-            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, codDepositAmount, ...facts }) => ({
+            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, codDepositAmount, qualifyingProductIds, ...facts }) => ({
                 ...facts,
                 totalAmount: amount(totalAmountMinor),
                 depositAmount: amount(depositAmountMinor),
@@ -801,6 +820,7 @@ app.openapi(getPaymentsRoute, (async (c: AdminRouteContext<typeof getPaymentsRou
                 // The stored amount is in minor units: the response names it so
                 // nobody reads it as the major-unit deposit beside it.
                 codDepositAmountMinor: codDepositAmount,
+                qualifyingProductIds: qualifyingProductIdsFromColumn(qualifyingProductIds),
             }))(plan)
             : null,
         refundAttempts: refundAttemptViews,

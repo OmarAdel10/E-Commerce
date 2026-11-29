@@ -214472,8 +214472,11 @@
                               "type": "number"
                             },
                             "qualifyingProductIds": {
-                              "type": "string",
-                              "nullable": true
+                              "type": "array",
+                              "nullable": true,
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "createdAt": {
                               "anyOf": [
