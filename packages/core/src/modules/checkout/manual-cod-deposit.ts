@@ -123,9 +123,9 @@ function resolveCodDepositQualifying(
                 `Invalid unit price for product ${line.productId}: ${String(line.unitPriceMinor)}. Must be a non-negative finite number.`,
             );
         }
-        if (!Number.isFinite(line.quantity) || line.quantity < 1) {
+        if (!Number.isInteger(line.quantity) || line.quantity < 1) {
             throw new ValidationError(
-                `Invalid quantity for product ${line.productId}: ${String(line.quantity)}. Must be a finite number >= 1.`,
+                `Invalid quantity for product ${line.productId}: ${String(line.quantity)}. Must be a whole number >= 1.`,
             );
         }
         // The order-level discount is authoritative data too: a corrupt value
@@ -306,7 +306,7 @@ export function resolveCodDepositQualifyingMerchandiseWhenApplicable(
 
 /** The same deposit decision drives the offered COD method and its order. */
 export function resolveManualCodDeposit(
-    settings: Pick<CheckoutFlowSettings, "codDepositEnabled" | "codDepositMode" | "codDepositAmount" | "codDepositPercent" | "codDepositInstructions" | "codDepositDefaultProductPolicy"> | null,
+    settings: Pick<CheckoutFlowSettings, "codDepositEnabled" | "codDepositMode" | "codDepositAmount" | "codDepositPercent" | "codDepositInstructions"> | null,
     quote: Pick<TaxQuote, "totalMinor" | "currencyCode">,
     shopCurrency: PricingCurrency,
     cart: { allowsCashOnDelivery: boolean; giftCardsApplied: boolean },
@@ -375,6 +375,14 @@ export function resolveManualCodDeposit(
         // a deposit.
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be greater than zero.") };
     }
+    if (percent !== null && (!Number.isInteger(percent) || percent > 99)) {
+        // A stored percentage outside 1-99 is a corrupt setting. The order is
+        // refused instead of silently taking a share the merchant never set.
+        return {
+            terms: null,
+            error: new ValidationError("Cash on delivery is unavailable for this order: the deposit percentage must be a whole number between 1 and 99."),
+        };
+    }
     if (maxQualifyingDeposit <= 0) {
         // The qualifying merchandise is worth less than one currency increment,
         // so it cannot carry a collectable cash deposit. The order stays a
@@ -387,9 +395,22 @@ export function resolveManualCodDeposit(
     // qualifying merchandise value; the amount before the cap must be preserved
     // to distinguish a merchant who configured 200 EGP but was capped at 150 EGP
     // from one who configured 150 EGP.
-    const configuredAmountMinor = percent === null
-        ? toMinor(settings.codDepositAmount, shopCurrency.decimalPlaces)
-        : manualCodPercentageDepositMinor(qualifyingMerchandiseMinor, percent, step);
+    let configuredAmountMinor: number;
+    if (percent === null) {
+        try {
+            configuredAmountMinor = toMinor(settings.codDepositAmount, shopCurrency.decimalPlaces);
+        } catch {
+            // A stored amount that is not a usable amount (negative, not a
+            // number, or above the money ceiling) is a corrupt setting. The
+            // order is refused instead of failing with a server error.
+            return {
+                terms: null,
+                error: new ValidationError("Cash on delivery is unavailable for this order: the deposit amount is not a valid amount."),
+            };
+        }
+    } else {
+        configuredAmountMinor = manualCodPercentageDepositMinor(qualifyingMerchandiseMinor, percent, step);
+    }
     if (percent !== null && configuredAmountMinor <= 0) {
         // The percentage cannot be collected on the currency increment without
         // consuming the whole qualifying merchandise. The order stays a normal

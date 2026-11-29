@@ -58,6 +58,9 @@ export async function saveCheckoutFlowSettingsDocument(
     if (input.codDepositPercent !== undefined && (!Number.isInteger(input.codDepositPercent) || input.codDepositPercent < 0 || input.codDepositPercent > 99)) {
         throw new ValidationError("Cash on delivery deposit percentage must be a whole number between 0 and 99.");
     }
+    if (input.codDepositDefaultProductPolicy !== undefined && input.codDepositDefaultProductPolicy !== "all" && input.codDepositDefaultProductPolicy !== "selected") {
+        throw new ValidationError("Cash on delivery deposit default product policy must be all or selected.");
+    }
 
     const storeCurrency = await readStoreCurrency(db);
     const saved = await getCheckoutFlowSettingsDocument(db);

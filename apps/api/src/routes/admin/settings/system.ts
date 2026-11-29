@@ -1,4 +1,5 @@
 import { isEmailAddress } from "@scalius/shared/text-scan";
+import { MAX_MAJOR_AMOUNT } from "@scalius/shared/money";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { getCredentialEncryptionKey, requireEncryptionKey } from "../../../utils/encryption-key";
 import {
@@ -321,7 +322,7 @@ const checkoutFlowSettingsSchema = z.object({
     /** "fixed" = `codDepositAmount` in major units; "percentage" = `codDepositPercent` of the qualifying merchandise after discounts (shipping excluded). */
     codDepositMode: z.enum(["fixed", "percentage"]),
     /** Fixed-mode deposit amount in major units. */
-    codDepositAmount: z.number().min(0),
+    codDepositAmount: z.number().min(0).max(MAX_MAJOR_AMOUNT),
     /** Percentage-mode deposit: whole percent 0-99 of the qualifying merchandise after discounts (shipping excluded). */
     codDepositPercent: z.number().min(0).max(99),
     /** Merchant-authored payment instructions shown to the buyer; snapshotted at order placement. */

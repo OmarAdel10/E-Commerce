@@ -40,6 +40,12 @@ describe("manual COD settings remain independent of online advances", () => {
     expect(saved.codDepositPercent).toBe(0);
   });
 
+  it("refuses a default product policy the store does not offer", async () => {
+    await expect(saveCheckoutFlowSettingsDocument(fixture.db, { ...base(), codDepositDefaultProductPolicy: "sometimes" as never }))
+      .rejects.toThrow(/default product policy/);
+    expect((await getCheckoutFlowSettingsDocument(fixture.db)).revision).toBe(0);
+  });
+
   it("preserves omitted deposit fields and refuses incompatible flow changes", async () => {
     const first = await saveCheckoutFlowSettingsDocument(fixture.db, base());
     const partial = { guestCheckoutEnabled: true, checkoutMode: "all" as const, partialPaymentEnabled: false,

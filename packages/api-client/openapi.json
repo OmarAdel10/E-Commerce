@@ -178355,7 +178355,8 @@
                         },
                         "codDepositAmount": {
                           "type": "number",
-                          "minimum": 0
+                          "minimum": 0,
+                          "maximum": 9000000000000
                         },
                         "codDepositPercent": {
                           "type": "number",
@@ -178556,7 +178557,8 @@
                   },
                   "codDepositAmount": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9000000000000
                   },
                   "codDepositPercent": {
                     "type": "number",
@@ -178639,7 +178641,8 @@
                         },
                         "codDepositAmount": {
                           "type": "number",
-                          "minimum": 0
+                          "minimum": 0,
+                          "maximum": 9000000000000
                         },
                         "codDepositPercent": {
                           "type": "number",

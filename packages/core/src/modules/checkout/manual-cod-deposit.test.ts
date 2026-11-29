@@ -258,6 +258,49 @@ describe("resolveManualCodDeposit", () => {
     expect(error?.message).toContain("the deposit must be greater than zero");
   });
 
+  it("refuses the order when the stored percentage is above 99", () => {
+    // A percentage above 99 is a corrupt setting: the order is refused
+    // instead of taking a share the merchant never set.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 150 },
+      baseQuote,
+      shopCurrency,
+      baseCart,
+      providers(),
+      100000,
+    );
+    expect(terms).toBeNull();
+    expect(error?.message).toContain("between 1 and 99");
+  });
+
+  it("refuses the order when the stored percentage is not a whole number", () => {
+    const { terms, error } = call(
+      { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 12.5 },
+      baseQuote,
+      shopCurrency,
+      baseCart,
+      providers(),
+      100000,
+    );
+    expect(terms).toBeNull();
+    expect(error?.message).toContain("between 1 and 99");
+  });
+
+  it("refuses the order when the stored deposit amount is not a usable amount", () => {
+    // A stored amount above the money ceiling is a corrupt setting: the order
+    // is refused instead of failing with a server error.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositAmount: Number.MAX_VALUE },
+      baseQuote,
+      shopCurrency,
+      baseCart,
+      providers(),
+      100000,
+    );
+    expect(terms).toBeNull();
+    expect(error?.message).toContain("not a valid amount");
+  });
+
   it("calculates a percentage deposit from qualifying merchandise only, not shipping", () => {
     // Order total 1000.00 BDT of which 600.00 BDT qualifies and 400.00 BDT is
     // exempt (or shipping is excluded). 20% of 600.00 = 120.00 BDT.
@@ -649,6 +692,23 @@ describe("resolveCodDepositQualifyingValue", () => {
       resolveCodDepositQualifyingValue(
         [
           { productId: "prod_required", quantity: 0, unitPriceMinor: 10000, isGiftCard: false, discountMinor: 0 },
+        ],
+        policies,
+        "all",
+      );
+    }).toThrow(ValidationError);
+  });
+
+  it("rejects a fractional quantity for a required product", () => {
+    // A cart line carries whole units: a fractional quantity is corrupt
+    // authoritative data and fails closed.
+    const policies = new Map<string, string | null>([
+      ["prod_required", "required"],
+    ]);
+    expect(() => {
+      resolveCodDepositQualifyingValue(
+        [
+          { productId: "prod_required", quantity: 1.5, unitPriceMinor: 10000, isGiftCard: false, discountMinor: 0 },
         ],
         policies,
         "all",
