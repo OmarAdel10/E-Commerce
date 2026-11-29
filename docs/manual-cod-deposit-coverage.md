@@ -38,7 +38,7 @@ Test types are labeled explicitly:
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
 | Deposit basis uses only authoritative tax-quote `discountMinor` (bundle saving already included exactly once when bundles win; excluded when promotions win) | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | "reduce qualifying value by applied discount on qualifying line (bundle saving already in quote discount)" | Unit | `discountMinor: 2000` → qualifying = 8000 | PASS |
-| Losing raw bundle savings not deducted when promotions win | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | "does not go negative when discounts exceed line value" | Unit | `discountMinor: 15000` (combined) → qualifying = 0 (clamped) | PASS |
+| A discount larger than the line value is clamped, so the qualifying value never goes negative | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | "does not go negative when discounts exceed line value" | Unit | `discountMinor: 15000` (combined) → qualifying = 0 (clamped). The losing bundle saving itself is proved by the pricing-pipeline row 'Promotions win → losing bundle discount not deducted' | PASS |
 | Bundle + quote discount only subtracted once | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | "sums qualifying merchandise after per-line quote discounts only (bundle saving already in quote)" | Unit | line0: 20000; line2: 10000 − 3000 quote = 7000 → total 27000 | PASS |
 | Gift card excluded from bundle/quote discount basis | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | "excludes gift card lines from the qualifying basis" | Unit | gift card line skipped; total 27000 | PASS |
 | `CodDepositLineInput` no longer has `bundleDiscountMinor` field | `packages/core/src/modules/checkout/manual-cod-deposit.test.ts` | (all unit tests) | Unit | No test passes `bundleDiscountMinor`; typecheck passes | PASS |
@@ -58,7 +58,7 @@ Test types are labeled explicitly:
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
-| COD disabled → no deposit even for required product | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "COD disabled: no deposit even for a required product" | API integration | `manualCodDeposit` null, COD still allowed | PASS |
+| Deposit disabled → no deposit even for a required product, cash on delivery stays available | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "Deposit disabled: no deposit even for a required product, cash on delivery stays available" | API integration | `manualCodDeposit` null, COD still allowed | PASS |
 | COD enabled fixed → deposit applies to required product | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "COD enabled fixed: deposit applies to a required product" | API integration | `{depositMinor: 5000, balanceMinor: 31000}` | PASS |
 | Required product → deposit applies | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "required product -> deposit applies" | API integration | `manualCodDeposit` not null, depositMinor 5000 | PASS |
 | Exempt product → no deposit | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "exempt product -> no deposit" | API integration | `manualCodDeposit` null | PASS |
@@ -77,7 +77,7 @@ Test types are labeled explicitly:
 
 ## Deposit amount, currency increments and market currencies
 
-The deposit step is the common multiple of what the market prices in and what the courier collects in: `max(1, price increment, cash-on-delivery increment)`. EGP and BGD price and collect in whole units, so their amounts are unchanged by this rule; only a market that prices in a smaller unit than it collects in (BDT priced in paisa) moves.
+The deposit step is the larger of what the market prices in and what the courier collects in: `max(1, price increment, cash-on-delivery increment)`. The step has to be a multiple of both increments for the charged deposit and the balance left for collection to stay collectable. BDT prices in paisa but the courier collects whole taka, so the step is the whole taka; EGP prices in whole pounds and the courier collects in piastres, so the step is the whole pound.
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
@@ -106,7 +106,7 @@ The deposit step is the common multiple of what the market prices in and what th
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
-| Online-visible totals unaffected by COD deposit feature | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "online-visible order totals are unaffected by the COD deposit feature" | API integration | Total/subtotal/shipping identical with and without deposit | PASS |
+| The totals a cash-on-delivery quote shows are unaffected by the COD deposit feature | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "online-visible order totals are unaffected by the COD deposit feature" | API integration | Two cash-on-delivery quotes, one with the deposit feature in play and one without, carry the same total, subtotal and shipping. The card order is proved separately in the next row | PASS |
 | Actual online-payment order placed (stripe) | `apps/api/src/routes/storefront-orders/manual-cod-deposit-acceptance.test.ts` | "places an actual online-payment order unaffected by COD deposit settings" | API integration | Stripe settings enabled; quote with cod:false; POST paymentMethod:stripe → 201; no payment_plans row | PASS |
 | Online payment route order (checkout.test.ts) | `apps/api/src/routes/storefront-orders/checkout.test.ts` | "quotes the exact deposit and cash balance, rejects changed terms, and saves only reviewed terms" | API integration | `paymentMethod:"stripe"` → 201; only one payment_plan. The deposit amounts of this pre-existing test moved when the basis stopped counting shipping: 33% of the qualifying 30000 is 9900 with a balance of 26100, and the placed plan carries deposit 12000 and balance 24000 at 40% | PASS |
 | A product-level policy reaches the storefront quote | `apps/api/src/routes/storefront-orders/checkout.test.ts` | "applies product-level COD deposit policies through tax-quote route" | API integration | The mug line is `required` (30000 minor) and the service line `exempt` (50000 minor); the quote asks for a deposit of 15000 minor — half of the qualifying line alone; a basis that counted the exempt line too would ask for 40000 | PASS |
@@ -159,9 +159,11 @@ the order it placed (an order is never deleted, it is the store's audit
 trail). A cleanup the server refuses fails the suite instead of being
 swallowed: the policy reset and the product delete are separate steps, each
 one checked, so a refused delete still runs after a refused reset and every
-refusal is reported. B6 asserts the persisted payment plan twice: the deposit
-that was actually charged (`depositAmount`, converted to minor units) and the
-configured amount before the cap (`codDepositAmountMinor`).
+refusal is reported. B6 asserts the persisted payment plan twice: the applied
+deposit due on the pending plan (`depositAmount`, converted to minor units) and
+the configured amount before the cap (`codDepositAmountMinor`). The plan is
+pending, so `depositAmount` is the deposit the buyer still owes, not a payment
+that was collected.
 
 The suite needs its own migrated state directory. It imports the Egyptian
 delivery locations the store needs, and those locations stay behind, because
@@ -236,7 +238,7 @@ disposable state directory rather than a shared development store.
 | The product-write trigger bumps the global checkout authority revision | Migration 0192 adds one trigger that bumps the checkout authority revision when a product's deposit policy changes. It sits beside the legacy product fence from migrations 0048 and 0084, which already bump the revision for the product writes that change a quote (price, name, tax, availability). The deposit trigger therefore adds no bump for an unrelated product edit; only a policy change adds one, and that change can invalidate a quote that carried the old policy. |
 | The percentage deposit reserves against the qualifying merchandise, not the order total | The deposit basis is the qualifying merchandise after discounts, shipping excluded, and the settings wording now says so in both languages. The reservation semantics are a merchant decision; the existing tests codify the current behavior. A percentage deposit never consumes the whole qualifying value, and a percentage that cannot fit inside the qualifying value leaves the order on normal cash on delivery without a deposit plan — whether that should refuse the order instead is tracked as GitHub issue #16. |
 | A deposit-enabled store with a zero deposit amount fails closed at checkout | The settings boundary already rejects a zero fixed amount and a percentage outside 1-99 when the deposit is enabled (`getCheckoutFlowValidationIssues` in `packages/core/src/modules/checkout/flow.ts`), so no such setting can be saved. At checkout a cart that qualifies for nothing gets normal COD without a deposit plan. A qualifying value that is too small to carry one currency increment gets the same treatment: the order is placed on normal COD without a deposit plan instead of being refused. |
-| The quote fingerprint does not cover the originally configured deposit amount | The fingerprint covers the deposit amount, balance, percentage and instructions, not the pre-cap configured amount. The capped amount is persisted on the payment plan, so the audit trail keeps it; a fingerprint change would invalidate every outstanding quote and is deferred. |
+| The quote fingerprint does not cover the originally configured deposit amount | The fingerprint covers the applied deposit amount, the balance, the percentage and the instructions, not the pre-cap configured amount. The payment plan carries both: the configured amount the merchant set (`codDepositAmountMinor`) next to the applied amount after the cap (`depositAmount`). A fingerprint change would invalidate every outstanding quote and is deferred. |
 | A committed fixture bootstrap for the Egyptian store | The browser acceptance suite asserts the Egyptian store prerequisites (EGP currency, Egypt market, cash on delivery for EG/EGP, a `Standard` EG delivery method at 60) and does not create them. A tracked bootstrap script and a CI job for the browser suite are follow-up work (GitHub issue #8, this repository has no Plane project). |
 | Focused tests for the product list column labels and the create/edit route mapping | The deposit-policy column label is read through a tested helper (`apps/admin-v2/src/components/admin/product-list/deposit-policy-label.test.ts`) and the product-form mapping has its own unit tests; a component-level test of the admin product list row is deferred (GitHub issue #9). |
 | A cart priced in another market currency loses cash on delivery | The deposit is priced in the store currency, so a cart in another market currency cannot carry one. When the cart requires a deposit, cash on delivery is withdrawn from that checkout rather than offered without its deposit terms, because a checkout that offers COD must offer it with its deposit terms. A cart that requires no deposit (every line exempt) keeps the normal cash on delivery eligibility rules. Pairing the COD country with the order currency and market is follow-up work (tracked as GitHub issue #15). |
