@@ -146,6 +146,28 @@ function createLegacyCheckoutAuthorityTriggers(sqlite: SQLiteDatabase): void {
     END;`);
 }
 
+/** The check constraints the deposit migrations add, on every provider. */
+const DEPOSIT_CONSTRAINT_NAMES = [
+  "products_cod_deposit_policy_check",
+  "payment_plans_qualifying_merchandise_minor_check",
+  "payment_plans_cod_deposit_amount_check",
+  "payment_plans_qualifying_product_ids_check",
+];
+
+/** The named deposit constraints a migrated SQLite database carries. */
+function sqliteDepositConstraintNames(sqlite: SQLiteDatabase): string[] {
+  const names = new Set<string>();
+  for (const table of ["products", "payment_plans"]) {
+    const row = sqlite
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table) as { sql: string } | undefined;
+    for (const match of (row?.sql ?? "").matchAll(/CONSTRAINT\s+`?([A-Za-z0-9_]+)`?/g)) {
+      if (DEPOSIT_CONSTRAINT_NAMES.includes(match[1]!)) names.add(match[1]!);
+    }
+  }
+  return [...names].sort();
+}
+
 describe("migration 0191_product_cod_deposit_policy", () => {
   it("adds cod_deposit_policy column with default 'inherit' to existing products", () => {
     const sqlite = createPre0191SchemaDatabase();
@@ -199,6 +221,20 @@ describe("migration 0191_product_cod_deposit_policy", () => {
       { id: "p2", cod_deposit_policy: "exempt" },
       { id: "p3", cod_deposit_policy: "inherit" },
     ]);
+  });
+
+  it("names the deposit policy check constraint", () => {
+    // The PostgreSQL sidecar names the constraint, so the SQLite migration
+    // names it too: both providers then report the same constraint name.
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+
+    expect(sqliteDepositConstraintNames(sqlite)).toEqual(["products_cod_deposit_policy_check"]);
+
+    // The refusal names the constraint as well.
+    expect(() => {
+      exec(sqlite, "INSERT INTO products (id, name, price_minor, slug, cod_deposit_policy, is_active) VALUES ('prod_bad', 'Bad', 10000, 'bad', 'invalid_policy', 1)");
+    }).toThrow(/products_cod_deposit_policy_check/);
   });
 });
 
@@ -371,10 +407,28 @@ describe("migration 0193_payment_plan_cod_deposit_snapshot", () => {
       .get() as Record<string, unknown>;
     expect(row.qualifying_product_ids).toBe('["prod_1"]');
   });
+
+  it("names the snapshot check constraints", () => {
+    // The PostgreSQL sidecar names the constraints, so the SQLite migration
+    // names them too: both providers then report the same constraint names.
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+    applyMigration(sqlite, "0192_product_checkout_authority_fence.sql");
+    applyMigration(sqlite, "0193_payment_plan_cod_deposit_snapshot.sql");
+
+    expect(sqliteDepositConstraintNames(sqlite)).toEqual([
+      "payment_plans_cod_deposit_amount_check",
+      "payment_plans_qualifying_merchandise_minor_check",
+      "payment_plans_qualifying_product_ids_check",
+      "products_cod_deposit_policy_check",
+    ]);
+  });
 });
 
 describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
   const client = new Client({ connectionString: nativePostgresUrl() });
+  // The shims this test installs in a bare database, dropped when it ends.
+  const dropStatements: string[] = [];
 
   beforeAll(async () => {
     await client.connect();
@@ -447,41 +501,60 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
     // The PostgreSQL profile installs json_valid and json_type for every
     // deployment (packages/database/src/postgres-sqlite-profile.ts); this
     // bare test database needs them before the snapshot migration's check
-    // can use them.
-    await client.query(`
-      CREATE OR REPLACE FUNCTION public.json_valid(input_text text)
-      RETURNS boolean
-      LANGUAGE plpgsql
-      IMMUTABLE
-      STRICT
-      AS $function$
-      BEGIN
-        PERFORM input_text::jsonb;
-        RETURN true;
-      EXCEPTION WHEN others THEN
-        RETURN false;
-      END
-      $function$;
-      CREATE OR REPLACE FUNCTION public.json_type(input_text text, json_path text DEFAULT '$')
-      RETURNS text
-      LANGUAGE sql
-      IMMUTABLE
-      STRICT
-      AS $function$
-        SELECT CASE jsonb_typeof(input_text::jsonb)
-          WHEN 'number' THEN CASE WHEN input_text::jsonb::text ~ '^-?[0-9]+$' THEN 'integer' ELSE 'real' END
-          WHEN 'string' THEN 'text'
-          WHEN 'boolean' THEN CASE WHEN input_text::jsonb::text = 'true' THEN 'true' ELSE 'false' END
-          ELSE jsonb_typeof(input_text::jsonb)
+    // can use them. A database that already carries them keeps its own
+    // definitions: the permanent functions are never replaced here.
+    const existing = await client.query(
+      "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = ANY($1::text[])",
+      [["json_valid", "json_type"]],
+    );
+    const installed = (existing.rows as Array<{ proname: string }>).map((row) => row.proname);
+    if (!installed.includes("json_valid")) {
+      await client.query(`
+        CREATE FUNCTION public.json_valid(input_text text)
+        RETURNS boolean
+        LANGUAGE plpgsql
+        IMMUTABLE
+        STRICT
+        AS $function$
+        BEGIN
+          PERFORM input_text::jsonb;
+          RETURN true;
+        EXCEPTION WHEN others THEN
+          RETURN false;
         END
-      $function$;
-    `);
+        $function$;
+      `);
+      dropStatements.push("DROP FUNCTION IF EXISTS public.json_valid(text)");
+    }
+    if (!installed.includes("json_type")) {
+      await client.query(`
+        CREATE FUNCTION public.json_type(input_text text, json_path text DEFAULT '$')
+        RETURNS text
+        LANGUAGE sql
+        IMMUTABLE
+        STRICT
+        AS $function$
+          SELECT CASE jsonb_typeof(input_text::jsonb)
+            WHEN 'number' THEN CASE WHEN input_text::jsonb::text ~ '^-?[0-9]+$' THEN 'integer' ELSE 'real' END
+            WHEN 'string' THEN 'text'
+            WHEN 'boolean' THEN CASE WHEN input_text::jsonb::text = 'true' THEN 'true' ELSE 'false' END
+            ELSE jsonb_typeof(input_text::jsonb)
+          END
+        $function$;
+      `);
+      dropStatements.push("DROP FUNCTION IF EXISTS public.json_type(text, text)");
+    }
     for (const file of ["0191_product_cod_deposit_policy.sql", "0192_product_checkout_authority_fence.sql", "0193_payment_plan_cod_deposit_snapshot.sql"]) {
       const migration = readFileSync(join(__dirname, "..", "..", "migrations", "postgres", file), "utf8");
       await client.query(migration);
     }
   });
-  afterAll(() => client.end());
+  afterAll(async () => {
+    // The shims this test installed go away with it: a shared test database
+    // keeps the definitions it had.
+    for (const statement of dropStatements) await client.query(statement);
+    await client.end();
+  });
 
   it("adds cod_deposit_policy column to products", async () => {
     const result = await client.query(
@@ -610,5 +683,44 @@ describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
       "SELECT qualifying_product_ids FROM payment_plans WHERE id = 'plan_pg_ids'",
     );
     expect(stored.rows[0].qualifying_product_ids).toBe('["prod_1"]');
+  });
+
+  it("carries the same deposit constraint names as SQLite", async () => {
+    // Both providers must report the same constraint names, so an operator
+    // reads one name whichever database the store runs on.
+    const result = await client.query(
+      "SELECT c.conname AS name FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()) AND c.conname = ANY($1::text[]) ORDER BY c.conname",
+      [DEPOSIT_CONSTRAINT_NAMES],
+    );
+    const postgresNames = (result.rows as Array<{ name: string }>).map((row) => row.name);
+
+    const sqlite = createPre0191SchemaDatabase();
+    applyMigration(sqlite, "0191_product_cod_deposit_policy.sql");
+    applyMigration(sqlite, "0192_product_checkout_authority_fence.sql");
+    applyMigration(sqlite, "0193_payment_plan_cod_deposit_snapshot.sql");
+
+    expect(postgresNames).toEqual(sqliteDepositConstraintNames(sqlite));
+    expect(postgresNames).toEqual([...DEPOSIT_CONSTRAINT_NAMES].sort());
+  });
+
+  it("leaves the deposit constraints not validated but still enforced", async () => {
+    // The PostgreSQL sidecar adds the constraints NOT VALID on purpose: the
+    // deployment does not scan the table under a lock. The constraint still
+    // refuses every new or updated row.
+    const result = await client.query(
+      "SELECT c.conname AS name, c.convalidated AS validated FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()) AND c.conname = ANY($1::text[]) ORDER BY c.conname",
+      [DEPOSIT_CONSTRAINT_NAMES],
+    );
+    const constraints = result.rows as Array<{ name: string; validated: boolean }>;
+    expect(constraints).toHaveLength(DEPOSIT_CONSTRAINT_NAMES.length);
+    for (const constraint of constraints) {
+      expect(constraint.validated, `${constraint.name} must stay not validated`).toBe(false);
+    }
+
+    await expect(
+      client.query(
+        "INSERT INTO products (id, name, slug, cod_deposit_policy) VALUES ('prod_pg_bad', 'Bad', 'bad-pg', 'invalid_policy')",
+      ),
+    ).rejects.toMatchObject({ constraint: "products_cod_deposit_policy_check" });
   });
 });

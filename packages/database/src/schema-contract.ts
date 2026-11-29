@@ -735,7 +735,7 @@ export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
   {
     version: 191,
     name: "0191_product_cod_deposit_policy",
-    sourceSha256: "9967fad38287c82679b8d85510641e3f4c14111b3a750a98563be0ca73ba16f1",
+    sourceSha256: "653106dbcb2f444f5d7d68a24fe06960b5b5e1700ac2699a20f614b828fa8960",
   },
   {
     version: 192,
@@ -745,7 +745,7 @@ export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
   {
     version: 193,
     name: "0193_payment_plan_cod_deposit_snapshot",
-    sourceSha256: "b4936db2df4ff74a9efef1e4e358403a9e24693c8e3fcddb2587286ab8ddd5a3",
+    sourceSha256: "77100a447fc7be85e54f5613c601f6a28dae169835dbbd8600e52e4346c0a9ef",
   },
 ] as const;
 

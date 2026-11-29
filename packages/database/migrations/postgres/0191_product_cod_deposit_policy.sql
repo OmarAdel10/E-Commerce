@@ -10,4 +10,4 @@ ALTER TABLE products ADD COLUMN cod_deposit_policy text NOT NULL DEFAULT 'inheri
 -- updated row, so an invalid policy cannot be stored.
 ALTER TABLE products ADD CONSTRAINT products_cod_deposit_policy_check CHECK (cod_deposit_policy IN ('inherit', 'required', 'exempt')) NOT VALID;
 --> statement-breakpoint
-INSERT INTO scalius_schema_migrations (version, name, source_sha256) VALUES (191, '0191_product_cod_deposit_policy', '9967fad38287c82679b8d85510641e3f4c14111b3a750a98563be0ca73ba16f1');
+INSERT INTO scalius_schema_migrations (version, name, source_sha256) VALUES (191, '0191_product_cod_deposit_policy', '653106dbcb2f444f5d7d68a24fe06960b5b5e1700ac2699a20f614b828fa8960');

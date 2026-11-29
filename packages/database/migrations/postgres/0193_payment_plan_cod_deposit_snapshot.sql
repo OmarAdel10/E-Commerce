@@ -24,4 +24,4 @@ ALTER TABLE payment_plans ADD CONSTRAINT payment_plans_cod_deposit_amount_check 
 --> statement-breakpoint
 ALTER TABLE payment_plans ADD CONSTRAINT payment_plans_qualifying_product_ids_check CHECK (qualifying_product_ids IS NULL OR (json_valid(qualifying_product_ids) AND json_type(qualifying_product_ids) = 'array' AND length(qualifying_product_ids) <= 65536)) NOT VALID;
 --> statement-breakpoint
-INSERT INTO scalius_schema_migrations (version, name, source_sha256) VALUES (193, '0193_payment_plan_cod_deposit_snapshot', 'b4936db2df4ff74a9efef1e4e358403a9e24693c8e3fcddb2587286ab8ddd5a3');
+INSERT INTO scalius_schema_migrations (version, name, source_sha256) VALUES (193, '0193_payment_plan_cod_deposit_snapshot', '77100a447fc7be85e54f5613c601f6a28dae169835dbbd8600e52e4346c0a9ef');
