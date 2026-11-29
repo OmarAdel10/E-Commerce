@@ -4,25 +4,14 @@
 // Real database-backed tests using createSqliteD1Database for persistence verification.
 // updateProduct's conditional codDepositPolicy write (write.ts:1247) uses the same
 // omit-to-keep pattern as planProductBaseSection (tested in semantic-sections.test.ts).
-// updateProduct itself cannot be directly tested with real SQLite because safeBatch
-// calls catalogProjectionRefreshStatements which uses Drizzle API chains incompatible
-// with node:sqlite's D1 binding — a pre-existing infrastructure limitation. We mock
-// catalogProjectionRefreshStatements to return [] so the rest of the batch executes
-// against the real database, and change another field (name) to trigger detailsChanged.
+// The catalog projection refresh is NOT mocked here: the real statements run
+// against the real database, so the test proves the whole write path.
 
-import { describe, expect, it, beforeAll, afterAll, vi } from "vitest";
+import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { createSqliteD1Database } from "@scalius/database/testing/sqlite-d1";
 import { createProduct, duplicateProduct, updateProduct } from "./write";
 import type { CreateProductInput, UpdateProductInput } from "./validation";
 import type { Database } from "@scalius/database/client";
-
-vi.mock("../products", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../products")>();
-  return {
-    ...actual,
-    catalogProjectionRefreshStatements: vi.fn(() => [] as never[]),
-  };
-});
 
 describe("product-admin/write.ts — codDepositPolicy", () => {
     let testDb: ReturnType<typeof createSqliteD1Database>;
@@ -46,7 +35,6 @@ describe("product-admin/write.ts — codDepositPolicy", () => {
 
     afterAll(() => {
         testDb.sqlite.close();
-        vi.restoreAllMocks();
     });
 
     const baseInput: CreateProductInput = {

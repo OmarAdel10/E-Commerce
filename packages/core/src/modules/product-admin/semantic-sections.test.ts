@@ -6,8 +6,19 @@
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { createSqliteD1Database } from "@scalius/database/testing/sqlite-d1";
 import type { SqliteTestDatabase } from "@scalius/database/testing/sqlite-d1";
+import { safeBatch } from "@scalius/database/client";
 import { planProductBaseSection, getProductSemanticSection, productBasePatchSchema } from "./semantic-sections";
-import type { BatchItem } from "drizzle-orm/batch";
+
+/**
+ * The base patch the section writer accepts, as the exported schema states it.
+ * The test hands the writer a patch the schema itself validated, so a change
+ * to the schema is a change to what this test writes.
+ */
+function basePatch(patch: Record<string, unknown>) {
+    const parsed = productBasePatchSchema.safeParse(patch);
+    if (!parsed.success) throw new Error(`The patch is not a base patch: ${parsed.error.message}`);
+    return parsed.data;
+}
 
 describe("product-admin/semantic-sections.ts — codDepositPolicy bulk editor persistence", () => {
     let testDb: SqliteTestDatabase;
@@ -36,15 +47,15 @@ describe("product-admin/semantic-sections.ts — codDepositPolicy bulk editor pe
             VALUES ('p1', 'Test Product', 'test-product', 'inherit', 1, 10000, 'cat_1', 1)
         `);
 
-        const statements = await planProductBaseSection(testDb.db, "p1", {
+        const statements = await planProductBaseSection(testDb.db, "p1", basePatch({
             codDepositPolicy: "required",
-        } as { codDepositPolicy?: "inherit" | "required" | "exempt" });
+        }));
 
         expect(statements).not.toBeNull();
         expect(statements!.length).toBeGreaterThan(0);
 
-        // Execute the statements (batch expects a tuple)
-        await (testDb.db.batch as any)([...statements!] as BatchItem<"sqlite">[]);
+        // Execute the statements (the typed batch helper carries the cast)
+        await safeBatch(testDb.db, statements!);
 
         // Verify the policy was persisted
         const row = testDb.sqlite.prepare(
@@ -59,12 +70,12 @@ describe("product-admin/semantic-sections.ts — codDepositPolicy bulk editor pe
             VALUES ('p2', 'Test Product 2', 'test-product-2', 'inherit', 1, 10000, 'cat_1', 1)
         `);
 
-        const statements = await planProductBaseSection(testDb.db, "p2", {
+        const statements = await planProductBaseSection(testDb.db, "p2", basePatch({
             codDepositPolicy: "exempt",
-        } as { codDepositPolicy?: "inherit" | "required" | "exempt" });
+        }));
 
         expect(statements).not.toBeNull();
-        await (testDb.db.batch as any)([...statements!] as BatchItem<"sqlite">[]);
+        await safeBatch(testDb.db, statements!);
 
         const row = testDb.sqlite.prepare(
             "SELECT cod_deposit_policy FROM products WHERE id = 'p2'"
@@ -78,12 +89,12 @@ describe("product-admin/semantic-sections.ts — codDepositPolicy bulk editor pe
             VALUES ('p3', 'Test Product 3', 'test-product-3', 'exempt', 1, 10000, 'cat_1', 1)
         `);
 
-        const statements = await planProductBaseSection(testDb.db, "p3", {
+        const statements = await planProductBaseSection(testDb.db, "p3", basePatch({
             codDepositPolicy: "inherit",
-        } as { codDepositPolicy?: "inherit" | "required" | "exempt" });
+        }));
 
         expect(statements).not.toBeNull();
-        await (testDb.db.batch as any)([...statements!] as BatchItem<"sqlite">[]);
+        await safeBatch(testDb.db, statements!);
 
         const row = testDb.sqlite.prepare(
             "SELECT cod_deposit_policy FROM products WHERE id = 'p3'"
@@ -98,12 +109,12 @@ describe("product-admin/semantic-sections.ts — codDepositPolicy bulk editor pe
         `);
 
         // Update without codDepositPolicy - should preserve existing value
-        const statements = await planProductBaseSection(testDb.db, "p4", {
+        const statements = await planProductBaseSection(testDb.db, "p4", basePatch({
             name: "Updated Name",
-        } as { name?: string; codDepositPolicy?: "inherit" | "required" | "exempt" });
+        }));
 
         expect(statements).not.toBeNull();
-        await (testDb.db.batch as any)([...statements!] as BatchItem<"sqlite">[]);
+        await safeBatch(testDb.db, statements!);
 
         const row = testDb.sqlite.prepare(
             "SELECT cod_deposit_policy FROM products WHERE id = 'p4'"

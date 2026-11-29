@@ -338,10 +338,65 @@ describe("api/routes/admin/products.ts — codDepositPolicy filter", () => {
             const patchBody = JSON.parse(await patchResponse.text()) as { data: { aggregateRevision: number } };
             revision = patchBody.data.aggregateRevision;
             const row = fixture.sqlite.prepare(
-                "SELECT cod_deposit_policy FROM products WHERE id = ?"
-            ).get(productId) as { cod_deposit_policy: string };
+                "SELECT cod_deposit_policy, name, price_minor, is_active, slug FROM products WHERE id = ?"
+            ).get(productId) as {
+                cod_deposit_policy: string;
+                name: string;
+                price_minor: number;
+                is_active: number;
+                slug: string;
+            };
             expect(row.cod_deposit_policy).toBe(policy);
+            // The policy is the only thing the section write may change: every
+            // other base field stays as the product was created.
+            expect(row.name).toBe("Test Product");
+            expect(row.price_minor).toBe(10000);
+            expect(row.is_active).toBe(1);
+            expect(row.slug).toBe("test-product");
         }
+    });
+
+    it("POST / defaults the deposit policy to inherit when the body omits it", async () => {
+        const app = appWithDb();
+        fixture.sqlite.exec(`
+            INSERT OR IGNORE INTO settings (id, category, key, value, type, revision)
+            VALUES ('settings_currency', 'currency', 'document', '{"currencyCode":"BDT","currencySymbol":"BDT"}', 'document', 1);
+            INSERT OR IGNORE INTO shipping_profiles (id, name, free_delivery)
+            VALUES ('shp_default', 'Default', 0);
+            INSERT OR IGNORE INTO categories (id, name, slug) VALUES ('cat_1', 'General', 'general');
+            INSERT OR IGNORE INTO tax_classes (id) VALUES ('tax_1');
+        `);
+        const createResponse = await app.request("/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                name: "Product Without A Policy",
+                description: null,
+                price: 100,
+                categoryId: "cat_1",
+                isActive: true,
+                canonicalPath: "/products/product-without-a-policy",
+                slug: "product-without-a-policy",
+                media: [],
+                attributes: [],
+                additionalInfo: [],
+                customizationSchema: null,
+                isGiftCard: false,
+                metaTitle: null,
+                metaDescription: null,
+                noIndex: false,
+                excludeFromSitemap: false,
+                productCondition: "new",
+            }),
+        }, env);
+        expect(createResponse.status).toBe(201);
+        const productId = (JSON.parse(await createResponse.text()) as { data: { id: string } }).data.id;
+
+        // A product the merchant never chose a policy for follows the store.
+        const row = fixture.sqlite.prepare(
+            "SELECT cod_deposit_policy FROM products WHERE id = ?"
+        ).get(productId) as { cod_deposit_policy: string };
+        expect(row.cod_deposit_policy).toBe("inherit");
     });
 
     it("POST /bulk-delete acts on the rows the deposit policy filter matches", async () => {
