@@ -596,14 +596,29 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
           const filteredResponse = filteredResponses[filteredResponses.length - 1];
           assert.ok(filteredResponse.ok(), `the required-policy products request failed: ${filteredResponse.status()}`);
           const filteredBody = await filteredResponse.json().catch(() => null);
-          const filteredRows = filteredBody?.data?.products ?? filteredBody?.products ?? [];
+          assert.ok(filteredBody, `the required-policy products response was not readable: ${filteredResponse.status()}`);
+          const filteredRows = filteredBody?.data?.products ?? filteredBody?.products;
+          assert.ok(Array.isArray(filteredRows), `the required-policy products response carried no product list: ${JSON.stringify(filteredBody)}`);
           assert.ok(
             !filteredRows.some((row) => row.id === createdProductId),
             `the exempt product must leave the required-policy list, got ${JSON.stringify(filteredRows.map((row) => row.id))}`,
           );
-          await waitFor(
-            () => page.locator(`a[href="/admin/products/${encodeURIComponent(createdProductId)}/edit"]`).count().then((count) => count === 0),
-            { message: "the exempt product leaves the required-policy rows", timeoutMs: 30000 },
+          // The list must finish rendering before its rows are read: a table
+          // that has not rendered yet has no rows at all, so an absent row
+          // would prove nothing on its own.
+          await waitFor(async () => {
+            const results = page.locator("[data-data-table-results]");
+            if ((await results.count()) === 0) return false;
+            return (await results.first().getAttribute("aria-busy")) === null;
+          }, { message: "the filtered list finishes loading", timeoutMs: 30000 });
+          const renderedAfter = (await page.locator('a[href^="/admin/products/"][href$="/edit"]').evaluateAll((nodes) => nodes.map((node) => {
+            const match = /\/admin\/products\/([^/]+)\/edit/.exec(node.getAttribute("href") ?? "");
+            return match ? decodeURIComponent(match[1]) : null;
+          }))).filter((id) => typeof id === "string");
+          assert.deepEqual(
+            [...renderedAfter].sort(),
+            filteredRows.map((row) => row.id).sort(),
+            "the rendered rows must be exactly the rows the server answered",
           );
         } finally {
           page.off("response", captureFiltered);
@@ -685,23 +700,36 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       // that touches the row the editor was not supposed to change shows up
       // here, even when the stored value stays the same.
       const writes = [];
+      const writeAnswers = [];
       const captureWrite = (request) => {
         if (request.method() === "GET" || request.method() === "HEAD") return;
         writes.push({ method: request.method(), url: request.url(), body: request.postData() ?? "" });
       };
+      const captureWriteAnswer = (response) => {
+        const request = response.request();
+        if (request.method() === "GET" || request.method() === "HEAD") return;
+        writeAnswers.push({ method: request.method(), url: response.url(), status: response.status() });
+      };
       page.on("request", captureWrite);
+      page.on("response", captureWriteAnswer);
       try {
         const bulkSave = page.locator("[data-save-bar] button").filter({ hasText: /^Save$/ });
         await bulkSave.waitFor({ state: "visible", timeout: 30000 });
         await bulkSave.click();
 
-        // The save is done when its writes stop.
+        // The save is done when the bar reports it: the button carries
+        // aria-busy while the save runs, and the bar hides itself once the
+        // draft is clean. The listener stays attached until the bar is done,
+        // so a write that lands late is still seen.
         await waitFor(() => writes.length > 0, { message: "the bulk save writes the changed row", timeoutMs: 30000 });
+        await waitFor(
+          () => writeAnswers.some((answer) => answer.url.includes(createdProductId)),
+          { message: "the bulk save answers the changed row", timeoutMs: 60000 },
+        );
         await waitFor(async () => {
-          const before = writes.length;
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          return writes.length === before;
-        }, { message: "the bulk save writes settle", timeoutMs: 30000 });
+          if ((await bulkSave.count()) === 0) return true;
+          return (await bulkSave.first().getAttribute("aria-busy")) === null;
+        }, { message: "the bulk save reports it finished", timeoutMs: 60000 });
 
         // The changed row was written.
         assert.ok(
@@ -714,6 +742,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         assert.deepEqual(untouchedWrites, [], `the bulk editor must not write the unchanged row ${secondId}`);
       } finally {
         page.off("request", captureWrite);
+        page.off("response", captureWriteAnswer);
       }
 
       // Verify persistence via API: the changed row is saved, the untouched row
@@ -964,8 +993,13 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
           // amounts have to be on the page, not only in the DOM.
           const visible = (element) => {
             if (!element) return false;
-            const style = window.getComputedStyle(element);
-            if (style.display === "none" || style.visibility === "hidden") return false;
+            // An ancestor the page hides hides the element too, so the
+            // ancestors are read as well: a row inside a hidden summary
+            // must not satisfy the check.
+            for (let node = element; node instanceof HTMLElement; node = node.parentElement) {
+              const style = window.getComputedStyle(node);
+              if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+            }
             const rect = element.getBoundingClientRect();
             return rect.width > 0 && rect.height > 0;
           };
@@ -1015,6 +1049,9 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       assert.ok(placementPayload, `the placement response carried no body: ${placement.status} ${placement.body.slice(0, 200)}`);
       const placedOrderId = placementPayload?.data?.id ?? placementPayload?.orderId ?? placementPayload?.id ?? placementPayload?.order?.id ?? null;
       assert.ok(placedOrderId, `the placement response carried no order id: ${JSON.stringify(placementPayload)}`);
+      // The cleanup cancels the order the placement response named, so the
+      // id is recorded before anything else can fail.
+      orderId = placedOrderId;
 
       // Wait for navigation to order-success.
       await waitFor(async () => {
@@ -1027,9 +1064,9 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
         throw new Error(`Browser order placement did not reach order-success (${finalUrl}).${alert ? ` Message: ${alert}` : ""}`);
       }
 
-      orderId = new URL(finalUrl).searchParams.get("orderId");
-      assert.ok(orderId, "order-success should carry an orderId");
-      assert.strictEqual(orderId, placedOrderId, `the redirect must name the placed order ${placedOrderId}, got ${orderId}`);
+      const receiptOrderId = new URL(finalUrl).searchParams.get("orderId");
+      assert.ok(receiptOrderId, "order-success should carry an orderId");
+      assert.strictEqual(receiptOrderId, placedOrderId, `the redirect must name the placed order ${placedOrderId}, got ${receiptOrderId}`);
 
       // The placed order itself: an Egyptian cash order in EGP.
       const order = await adminAuthed(`/api/v1/admin/orders/${encodeURIComponent(orderId)}`);
@@ -1067,7 +1104,7 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       // The plan names the qualifying products as a list.
       const qualifyingProductIds = planRow.qualifyingProductIds ?? [];
       assert.ok(Array.isArray(qualifyingProductIds), `the plan must carry the qualifying product ids as a list, got ${JSON.stringify(planRow.qualifyingProductIds)}`);
-      assert.ok(qualifyingProductIds.includes(createdProductId), `the plan must qualify the fixture product ${createdProductId}, got ${JSON.stringify(qualifyingProductIds)}`);
+      assert.deepEqual(qualifyingProductIds, [createdProductId], `the plan must qualify only the fixture product ${createdProductId}, got ${JSON.stringify(qualifyingProductIds)}`);
     } catch (error) {
       bodyFailure = error;
     } finally {
