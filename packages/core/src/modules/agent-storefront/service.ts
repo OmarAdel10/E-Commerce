@@ -166,7 +166,7 @@ export interface AgentStorefrontCheckoutQuote {
   shippingRates: Array<{ id: string; name: string; kind: "delivery" | "pickup"; amount: number; amountMinor: number }> | null;
   /**
    * The payment methods submit accepts when an app or the delivery country
-   * changed them (cash on delivery serves Bangladesh); null when none did.
+   * changed them (cash on delivery serves Bangladesh and Egypt); null when none did.
    */
   paymentMethods: Array<{ id: string; name: string }> | null;
 }

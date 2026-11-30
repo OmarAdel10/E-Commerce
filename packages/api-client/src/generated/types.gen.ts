@@ -10032,7 +10032,7 @@ export type PostApiV1StorefrontAgentContextsByContextIdCheckoutQuoteResponses = 
                 amountMinor: number;
             }> | null;
             /**
-             * The payment methods submit accepts for this cart when an installed app or the delivery country changed them (cash on delivery serves Bangladesh); null when none did. A hidden method is refused at submit.
+             * The payment methods submit accepts for this cart when an installed app or the delivery country changed them (cash on delivery serves Bangladesh and Egypt); null when none did. A hidden method is refused at submit.
              */
             paymentMethods: Array<{
                 id: string;

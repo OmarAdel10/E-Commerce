@@ -447,7 +447,7 @@ app.openapi(taxQuoteRoute, async (c) => {
       manualDeposit.error ? paymentMethods.enabledMethods.filter((method) => method !== "cod") : paymentMethods.enabledMethods,
       delivery.fulfilment,
       // A method that doesn't serve the country the order is handed over in
-      // (the delivery's, else the store's) is not offered (cash on delivery: Bangladesh).
+      // (the delivery's, else the store's) is not offered (cash on delivery: Bangladesh and Egypt).
       paymentCountry,
       paymentProviders,
       // A gateway that can't charge the order's currency is not offered.

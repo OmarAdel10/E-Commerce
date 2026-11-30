@@ -231,7 +231,7 @@ staff get a push when it opens and the app page lists open circuits.
   destination adds its admin area and postal code. No zone means no
   delivery rate (`delivery_rate_unavailable`), never a wrong fee. A payment
   method that does not serve the delivery country (cash on delivery:
-  Bangladesh) is refused with `payment_method_unavailable`.
+  Bangladesh and Egypt) is refused with `payment_method_unavailable`.
   The order insert writes the snapshot (`orderShippingAddressInsertColumns()`
   leaves absent values out, so no extra bound parameter). No address-book
   write: trigger `orders_seed_customer_address` gives a new guest record its

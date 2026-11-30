@@ -906,7 +906,7 @@ export async function createStorefrontOrder(
         if (paymentMethod === PaymentMethod.COD && !allowsCashOnDelivery) {
             throw new ValidationError("Cash on delivery isn't available for this order. Choose an online payment method.");
         }
-        // A method that doesn't serve the country the order is handed over in (cash on delivery: Bangladesh).
+        // A method that doesn't serve the country the order is handed over in (cash on delivery: Bangladesh and Egypt).
         const countryIssue = (appOptions.paymentProviders ?? BUILT_IN_PAYMENT_PROVIDERS)
             .countryIssue(paymentMethod, paymentCountry, handedOverAtStore ? "store" : "delivery");
         if (countryIssue) throw new ValidationError(countryIssue, { reason: PAYMENT_METHOD_UNAVAILABLE_REASON });
