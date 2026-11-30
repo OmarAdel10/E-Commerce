@@ -82,7 +82,7 @@ describe("cart-validation.ts — codDepositPolicy pass-through", () => {
         expect(byId.get("prod_inherit")).toBe("inherit");
     });
 
-    it("resolveStorefrontCartValidationFromRows excludes inactive products", () => {
+    it("resolveStorefrontCartValidationFromRows keeps every product row", () => {
         const productRows: StorefrontCartProductRow[] = [
             {
                 id: "prod_active",
@@ -131,6 +131,8 @@ describe("cart-validation.ts — codDepositPolicy pass-through", () => {
 
         // Both product rows are in productRows output (filtering happens at DB level)
         expect(result.productRows).toHaveLength(2);
+        // The row keeps the deposit policy it carries, inactive or not.
+        expect(result.productRows.map((row) => row.codDepositPolicy)).toEqual(["required", "exempt"]);
     });
 });
 

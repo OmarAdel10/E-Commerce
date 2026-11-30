@@ -44,9 +44,7 @@ describe("product-admin/read.ts — codDepositPolicy reads", () => {
 
             const result = await getProductDetails(mdb, "p_detail_required");
             expect(result).not.toBeNull();
-            if (result) {
-                expect(result.codDepositPolicy).toBe("required");
-            }
+            expect(result?.codDepositPolicy).toBe("required");
         });
 
         it("getProductDetails returns codDepositPolicy=inherit when stored as inherit", async () => {
@@ -57,9 +55,7 @@ describe("product-admin/read.ts — codDepositPolicy reads", () => {
 
             const result = await getProductDetails(mdb, "p_detail_inherit");
             expect(result).not.toBeNull();
-            if (result) {
-                expect(result.codDepositPolicy).toBe("inherit");
-            }
+            expect(result?.codDepositPolicy).toBe("inherit");
         });
 
         it("getProductDetails returns codDepositPolicy=exempt when stored as exempt", async () => {
@@ -70,9 +66,7 @@ describe("product-admin/read.ts — codDepositPolicy reads", () => {
 
             const result = await getProductDetails(mdb, "p_detail_exempt");
             expect(result).not.toBeNull();
-            if (result) {
-                expect(result.codDepositPolicy).toBe("exempt");
-            }
+            expect(result?.codDepositPolicy).toBe("exempt");
         });
 
         it("getProductDetails returns null for non-existent product", async () => {

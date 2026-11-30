@@ -432,6 +432,78 @@ describe("product-level manual COD deposit acceptance", () => {
       }>("SELECT * FROM payment_plans WHERE order_id = ?", body.data.orderId);
       expect(planRow, "no payment plan for online order").toBeUndefined();
     });
+
+    it("offers no cash and no deposit when the store switched the cash method off", async () => {
+      // The deposit is configured and the product requires it, but the store
+      // offers only the card: there is nothing to collect on delivery, so the
+      // quote carries no cash method and no deposit terms.
+      await writeSettings(fixture, { codDepositEnabled: true, codDepositMode: "fixed", codDepositAmount: 50, codDepositDefaultProductPolicy: "selected" });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
+      await checkoutDocument.write(fixture.db, { checkoutMode: "all" } as never);
+      await paymentMethodsDocument.write(fixture.db, { enabledMethods: ["stripe"] } as never);
+      await stripeDocument.write(fixture.db, {
+        enabled: true,
+        secretKey: "fixture-card-api",
+        publishableKey: "fixture-card-public",
+        webhookSecret: "fixture-card-webhook",
+      }, { encryptionKey });
+      const app = appWithDb(fixture);
+
+      // The buyer asks for cash, the store offers only the card: the quote
+      // must not offer cash and must not quote deposit terms.
+      const cashQuote = await quote(app, [{ ...MUG, quantity: 1 }], { cod: true });
+      expect(cashQuote.allowedPaymentMethods).toContain("stripe");
+      expect(cashQuote.allowedPaymentMethods).not.toContain("cod");
+      expect(cashQuote.manualCodDeposit).toBeNull();
+
+      // A cash order is refused: the store does not offer cash any more.
+      const cashOrder = await post(app, "/", {
+        shippingCountryCode: "BD",
+        city: DELIVERY.city,
+        zone: DELIVERY.zone,
+        shippingMethodId: DELIVERY.shippingMethodId,
+        customerName: "Cash Refused Buyer",
+        customerPhone: "+8801712345678",
+        customerEmail: null,
+        notes: null,
+        shippingAddress: DELIVERY.shippingAddress,
+        shippingCharge: 60,
+        checkoutRequestId: "cr_accept_cash_refused_0001",
+        expectedQuoteFingerprint: cashQuote.quoteFingerprint,
+        paymentMethod: "cod",
+        items: [{ productId: "p_mug", variantId: "v_mug", quantity: 1, price: 300 }],
+      });
+      expect(cashOrder.status).toBe(503);
+      const refused = await cashOrder.json() as { success: boolean; error: { code: string } };
+      expect(refused.error.code).toBe("service_unavailable");
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
+
+      // The card order is placed and carries no manual plan.
+      const cardQuote = await quote(app, [{ ...MUG, quantity: 1 }], { cod: false });
+      expect(cardQuote.allowedPaymentMethods).toContain("stripe");
+      expect(cardQuote.allowedPaymentMethods).not.toContain("cod");
+      expect(cardQuote.manualCodDeposit).toBeNull();
+      const response = await post(app, "/", {
+        shippingCountryCode: "BD",
+        city: DELIVERY.city,
+        zone: DELIVERY.zone,
+        shippingMethodId: DELIVERY.shippingMethodId,
+        customerName: "Card Only Buyer",
+        customerPhone: "+8801712345678",
+        customerEmail: null,
+        notes: null,
+        shippingAddress: DELIVERY.shippingAddress,
+        shippingCharge: 60,
+        checkoutRequestId: "cr_accept_card_only_0001",
+        expectedQuoteFingerprint: cardQuote.quoteFingerprint,
+        paymentMethod: "stripe",
+        items: [{ productId: "p_mug", variantId: "v_mug", quantity: 1, price: 300 }],
+      });
+      expect(response.status).toBe(201);
+      const body = await response.json() as { data: { orderId: string } };
+      const plan = fixture.one<{ id: string }>("SELECT * FROM payment_plans WHERE order_id = ?", body.data.orderId);
+      expect(plan, "no payment plan for a card-only order").toBeUndefined();
+    });
   });
 
   describe("Pricing pipeline: bundle vs promotion interplay", () => {

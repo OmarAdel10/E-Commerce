@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createGiftCardCheckoutFixture, DELIVERY } from "../../testing/gift-card-checkout";
-import { checkoutDocument } from "../settings";
+import { checkoutDocument, paymentMethodsDocument } from "../settings";
 import { submitAgentStorefrontCheckout } from "./buyer-workflow";
 import { quoteAgentStorefrontCheckout } from "./service";
 import { NO_CHECKOUT_APP_FUNCTIONS, type CheckoutAppFunctions } from "../checkout";
@@ -81,6 +81,58 @@ describe("agent storefront manual COD deposit", () => {
       await expect(receipt()).resolves.toMatchObject({
         paymentPlan: { status: "cancelled", instructions: null, contactSnapshot: null },
       });
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("offers no cash and no deposit when the store switched the cash method off", async () => {
+    const grantId = "agr_codcashoffgrant00001";
+    const contextId = "asc_codcashofforder00001";
+    const fixture = createGiftCardCheckoutFixture();
+    try {
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_grants (id, kind, resource, label, preset, risk_ceiling, status, expires_at)
+        VALUES (?, 'pat', 'storefront', 'Checkout tests', 'operator', 'write', 'active', unixepoch() + 3600)
+      `).run(grantId);
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_storefront_contexts (
+          id, grant_id, cart_json, country_code, city_id, zone_id, shipping_method_id, expires_at
+        ) VALUES (?, ?, ?, 'BD', ?, ?, ?, unixepoch() + 3600)
+      `).run(contextId, grantId, JSON.stringify([{ variantId: "v_mug", quantity: 1 }]),
+        DELIVERY.city, DELIVERY.zone, DELIVERY.shippingMethodId);
+      // The deposit is on, but the store enables a card method it has no
+      // credentials for: no method is usable, so cash is off in this store.
+      await checkoutDocument.write(fixture.db, {
+        checkoutMode: "guest_cod_only",
+        codDepositEnabled: true,
+        codDepositAmount: 100,
+      });
+      await paymentMethodsDocument.write(fixture.db, { enabledMethods: ["stripe"] } as never);
+
+      const customerPhone = "+8801712345678";
+      const quote = await quoteAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        customerPhone, cod: true,
+      });
+      // No cash is on offer, so the quote carries no deposit terms.
+      expect(quote.manualCodDeposit).toBeNull();
+
+      // A cash order is refused: the store does not offer cash any more.
+      await expect(submitAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        expectedRevision: quote.contextRevision,
+        expectedQuoteFingerprint: quote.quoteFingerprint,
+        idempotencyKey: "test-cash-switched-off",
+        customerName: "Checkout Test",
+        customerPhone,
+        customerEmail: null,
+        shippingAddress: DELIVERY.shippingAddress,
+        notes: null,
+        paymentMethod: "cod",
+      }, { requestUrl: "https://example.test/checkout" })).rejects.toMatchObject({
+        status: 503,
+        code: "service_unavailable",
+      });
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
     } finally {
       fixture.close();
     }

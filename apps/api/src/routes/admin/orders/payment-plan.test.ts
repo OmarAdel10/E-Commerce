@@ -89,6 +89,52 @@ describe("admin order payment-plan reads", () => {
     }
   });
 
+  it("reads a corrupt qualifying product id list as no ids", async () => {
+    const fixture = createGiftCardCheckoutFixture();
+    try {
+      const { orderId } = await fixture.checkout({
+        ...DELIVERY,
+        shippingCountryCode: "BD",
+        items: [line("p_mug", "v_mug", 1, 300)],
+      }, {
+        codDeposit: { amount: 100, instructions: "Transfer to the store" },
+      });
+      const app = new OpenAPIHono();
+      app.use("*", async (c, next) => {
+        c.set("db" as never, fixture.db as never);
+        await next();
+      });
+      app.route("/orders", adminOrderDetailRoutes);
+
+      async function readQualifyingIds() {
+        const response = await app.request(`/orders/${orderId}/payments`);
+        expect(response.status).toBe(200);
+        const body = await response.json() as { data: { plan: { qualifyingProductIds: string[] | null } | null } };
+        expect(body.data.plan).not.toBeNull();
+        return body.data.plan!.qualifyingProductIds;
+      }
+
+      // A list that holds something else than ids keeps the ids it holds.
+      fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = ? WHERE order_id = ?").run('["p_mug", 42, null]', orderId);
+      expect(await readQualifyingIds()).toEqual(["p_mug"]);
+
+      // No stored list at all reads as no ids at all.
+      fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = NULL WHERE order_id = ?").run(orderId);
+      expect(await readQualifyingIds()).toBeNull();
+
+      // A stored value that is not JSON, or JSON that is not a list, cannot
+      // reach the database: the column's check constraint refuses both. The
+      // reader still treats them as no ids, so a database written before the
+      // constraint cannot break the order view.
+      expect(() => fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = ? WHERE order_id = ?").run("not json", orderId))
+        .toThrow(/CHECK constraint failed/);
+      expect(() => fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = ? WHERE order_id = ?").run('{"product":"p_mug"}', orderId))
+        .toThrow(/CHECK constraint failed/);
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("reports no plan for an order that carries no deposit", async () => {
     const fixture = createGiftCardCheckoutFixture();
     try {

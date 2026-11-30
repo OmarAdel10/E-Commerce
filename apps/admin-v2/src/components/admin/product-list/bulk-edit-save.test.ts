@@ -366,6 +366,16 @@ describe("saveBulkProductRow", () => {
     );
 
     expect(progress).toHaveLength(3);
+    // The base write carries the fields the merchant changed alone: the
+    // price with its discount fields and the deposit policy, never the
+    // fields the draft left alone.
+    expect(writeBase.mock.calls[0]?.[2]).toEqual({
+      price: 350,
+      discountType: "flat",
+      discountAmount: 0,
+      discountPercentage: 0,
+      codDepositPolicy: "required",
+    });
     // The first report keeps the values the server held before the later
     // writes moved the row on.
     expect(progress[0]?.acknowledged.pair.price).toBe(350);

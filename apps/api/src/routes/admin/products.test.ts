@@ -41,24 +41,39 @@ describe("api/routes/admin/products.ts — codDepositPolicy filter", () => {
         const response = await app.request("/?codDepositPolicy=required", {}, env);
         // Route should accept the parameter (200, not a validation 400)
         expect(response.status).toBe(200);
+        const body = JSON.parse(await response.text()) as { success: boolean; data: { products: unknown[] } };
+        expect(body.success).toBe(true);
+        expect(Array.isArray(body.data.products)).toBe(true);
     });
 
     it("GET / accepts codDepositPolicy=exempt query parameter", async () => {
         const app = appWithDb();
         const response = await app.request("/?codDepositPolicy=exempt", {}, env);
         expect(response.status).toBe(200);
+        const body = JSON.parse(await response.text()) as { success: boolean; data: { products: unknown[] } };
+        expect(body.success).toBe(true);
+        expect(Array.isArray(body.data.products)).toBe(true);
     });
 
     it("GET / accepts codDepositPolicy=inherit query parameter", async () => {
         const app = appWithDb();
         const response = await app.request("/?codDepositPolicy=inherit", {}, env);
         expect(response.status).toBe(200);
+        const body = JSON.parse(await response.text()) as { success: boolean; data: { products: unknown[] } };
+        expect(body.success).toBe(true);
+        expect(Array.isArray(body.data.products)).toBe(true);
     });
 
     it("GET / rejects invalid codDepositPolicy value", async () => {
         const app = appWithDb();
         const response = await app.request("/?codDepositPolicy=invalid", {}, env);
         expect(response.status).toBe(400);
+        const body = JSON.parse(await response.text()) as { success: boolean; error: { name: string; message: string } };
+        expect(body.success).toBe(false);
+        // The refusal names the parameter and the policies it accepts.
+        expect(body.error.name).toBe("ZodError");
+        expect(body.error.message).toContain("codDepositPolicy");
+        expect(body.error.message).toContain("inherit");
     });
 
     it("GET / filters the listed rows by codDepositPolicy", async () => {
