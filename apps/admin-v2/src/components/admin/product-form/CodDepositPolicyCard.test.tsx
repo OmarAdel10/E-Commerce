@@ -54,6 +54,13 @@ function radio(container: HTMLElement, value: DepositPolicy) {
   return container.querySelector<HTMLButtonElement>(`[role="radio"][value="${value}"]`)!;
 }
 
+/** The option's own label: it names the radio for assistive technology. */
+function optionLabel(container: HTMLElement, value: DepositPolicy) {
+  const option = radio(container, value);
+  const label = container.querySelector<HTMLLabelElement>(`label[for="${option.id}"]`);
+  return label?.textContent ?? null;
+}
+
 async function unmount(root: Root, container: HTMLElement) {
   await act(async () => root.unmount());
   container.remove();
@@ -116,9 +123,11 @@ describe("CodDepositPolicyCard", () => {
     const { container, root } = await renderPolicyCard({});
 
     try {
-      expect(radio(container, "inherit").getAttribute("aria-label")).toBe("Inherit global settings");
-      expect(radio(container, "required").getAttribute("aria-label")).toBe("Require deposit");
-      expect(radio(container, "exempt").getAttribute("aria-label")).toBe("Do not require deposit");
+      // The radio group follows the house pattern: the option's own label
+      // names it, so the name stays with the wording a merchant reads.
+      expect(optionLabel(container, "inherit")).toBe("Inherit global settings");
+      expect(optionLabel(container, "required")).toBe("Require deposit");
+      expect(optionLabel(container, "exempt")).toBe("Do not require deposit");
     } finally {
       await unmount(root, container);
     }

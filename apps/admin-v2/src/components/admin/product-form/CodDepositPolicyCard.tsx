@@ -5,15 +5,16 @@ import React from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ChoiceField } from "~/components/ui/field";
 import { useMessages } from "~/i18n";
-import { productMessages } from "~/i18n/products";
+import { productDepositPolicyMessages } from "~/i18n/product-deposit-policy";
 import type { ProductFormValues } from "./types";
 
 export function CodDepositPolicyCard({ form, readOnly }: {
   form: UseFormReturn<ProductFormValues>;
   readOnly: boolean;
 }) {
-  const t = useMessages(productMessages);
+  const t = useMessages(productDepositPolicyMessages);
   const codDepositPolicy = useWatch({ control: form.control, name: "codDepositPolicy" });
 
   return (
@@ -22,34 +23,31 @@ export function CodDepositPolicyCard({ form, readOnly }: {
         <CardTitle>{t("depositPolicy")}</CardTitle>
         <CardDescription>{t("depositPolicyHelp")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent>
         <RadioGroup
           value={codDepositPolicy ?? "inherit"}
           onValueChange={(value) => form.setValue("codDepositPolicy", value as "inherit" | "required" | "exempt", { shouldDirty: true })}
           disabled={readOnly}
           aria-label={t("depositPolicy")}
         >
-          <label className="flex items-start gap-2 py-1 text-body">
-            <span className="flex h-lh items-center"><RadioGroupItem value="inherit" aria-label={t("inheritGlobal")} /></span>
-            <span>
-              <span className="block font-medium">{t("inheritGlobal")}</span>
-              <span className="block text-muted-foreground text-caption">{t("inheritGlobalHelp")}</span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2 py-1 text-body">
-            <span className="flex h-lh items-center"><RadioGroupItem value="required" aria-label={t("requireDeposit")} /></span>
-            <span>
-              <span className="block font-medium">{t("requireDeposit")}</span>
-              <span className="block text-muted-foreground text-caption">{t("requireDepositHelp")}</span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2 py-1 text-body">
-            <span className="flex h-lh items-center"><RadioGroupItem value="exempt" aria-label={t("exemptFromDeposit")} /></span>
-            <span>
-              <span className="block font-medium">{t("exemptFromDeposit")}</span>
-              <span className="block text-muted-foreground text-caption">{t("exemptFromDepositHelp")}</span>
-            </span>
-          </label>
+          <ChoiceField
+            id="cod-deposit-policy-inherit"
+            label={t("inheritGlobal")}
+            help={t("inheritGlobalHelp")}
+            control={<RadioGroupItem id="cod-deposit-policy-inherit" value="inherit" aria-describedby="cod-deposit-policy-inherit-help" />}
+          />
+          <ChoiceField
+            id="cod-deposit-policy-required"
+            label={t("requireDeposit")}
+            help={t("requireDepositHelp")}
+            control={<RadioGroupItem id="cod-deposit-policy-required" value="required" aria-describedby="cod-deposit-policy-required-help" />}
+          />
+          <ChoiceField
+            id="cod-deposit-policy-exempt"
+            label={t("exemptFromDeposit")}
+            help={t("exemptFromDepositHelp")}
+            control={<RadioGroupItem id="cod-deposit-policy-exempt" value="exempt" aria-describedby="cod-deposit-policy-exempt-help" />}
+          />
         </RadioGroup>
       </CardContent>
     </Card>
