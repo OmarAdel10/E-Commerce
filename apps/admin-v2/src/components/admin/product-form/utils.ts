@@ -37,7 +37,7 @@ const FIELD_LABELS: Record<keyof ProductFormValues, ProductMessageKey> = {
   warrantyPolicyId: "warranty",
   brandId: "brand",
   customizationSchema: "buyerInputs",
-  codDepositPolicy: "depositPolicy",
+  codDepositPolicy: "codDepositPolicy",
 };
 
 /** Product fields an edit sends only when the merchant changed them ("omit to keep"). */

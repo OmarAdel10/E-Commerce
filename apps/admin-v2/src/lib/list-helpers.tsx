@@ -186,6 +186,22 @@ export function normalizeOptionalEnumSearchParam<T extends string>(
     : undefined;
 }
 
+/** The deposit policies the product list can be filtered by. */
+export const PRODUCT_LIST_DEPOSIT_POLICIES = ["inherit", "required", "exempt"] as const;
+
+export type ProductListDepositPolicy = (typeof PRODUCT_LIST_DEPOSIT_POLICIES)[number];
+
+/**
+ * The deposit policy the URL asks for.
+ *
+ * The URL carries the filter, so it is read as a plain value: a policy the
+ * merchant cannot pick is no filter at all, never a default that would hide
+ * rows by accident.
+ */
+export function normalizeCodDepositPolicySearchParam(value: unknown): ProductListDepositPolicy | undefined {
+  return normalizeOptionalEnumSearchParam(value, PRODUCT_LIST_DEPOSIT_POLICIES);
+}
+
 export function normalizeDateSearchParam(value: unknown): string | undefined {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? value
