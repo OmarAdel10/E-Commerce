@@ -13,6 +13,7 @@ import {
   putApiV1AdminSettingsCheckoutFlow,
 } from "@scalius/api-client/sdk";
 import { getStripeCredentialEnvironment } from "@scalius/shared/payment-gateway-environment";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 import { cn } from "@scalius/shared/utils";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -901,6 +902,7 @@ function PaymentOptionsFields() {
                 value={values.codDepositInstructions ?? ""}
                 disabled={!canEdit}
                 rows={3}
+                maxLength={COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH}
                 onChange={(event) => setValue("codDepositInstructions", event.target.value)}
               />
             </SettingsField>

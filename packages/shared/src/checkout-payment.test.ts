@@ -5,31 +5,32 @@ import type { FulfillmentType } from "./fulfilment";
 describe("manualCodPercentageDepositMinor", () => {
   const incrementMinor = 100;
 
-  it("rounds up to the pricing increment", () => {
+  it("rounds the qualifying share up to the pricing increment", () => {
     // 20% of 10000 = 2000, already on increment
     expect(manualCodPercentageDepositMinor(10000, 20, incrementMinor)).toBe(2000);
   });
 
-  it("rounds up when not on the increment", () => {
+  it("rounds the qualifying share up when it is not on the increment", () => {
     // 10005 * 15% = 1500.75, /100 = 15.0075, ceil = 16, *100 = 1600
     expect(manualCodPercentageDepositMinor(10005, 15, incrementMinor)).toBe(1600);
   });
 
-  it("returns 0 for 0 percent", () => {
+  it("returns 0 for 0 percent of the qualifying value", () => {
     expect(manualCodPercentageDepositMinor(10000, 0, incrementMinor)).toBe(0);
   });
 
-  it("returns total minus one increment for 99 percent", () => {
+  it("returns the qualifying value minus one increment for 99 percent", () => {
     // 99% of 10000 = 9900, rounded up to 9900 (on increment), but 9900 < 10000 so no adjustment
     expect(manualCodPercentageDepositMinor(10000, 99, incrementMinor)).toBe(9900);
   });
 
-  it("subtracts one increment when rounded would equal or exceed total", () => {
-    // 100% of 10000 = 10000, but deposit must be less than total → 9900
+  it("subtracts one increment when the rounded deposit would reach the qualifying value", () => {
+    // 100% of 10000 = 10000, but the deposit must stay below the qualifying
+    // value so the courier still collects a balance → 9900
     expect(manualCodPercentageDepositMinor(10000, 100, incrementMinor)).toBe(9900);
   });
 
-  it("handles small totals with rounding", () => {
+  it("rounds a small qualifying value up", () => {
     // 50% of 150 = 75, rounded up to 100 (increment of 100), but 100 < 150
     expect(manualCodPercentageDepositMinor(150, 50, incrementMinor)).toBe(100);
   });

@@ -1,10 +1,14 @@
 import type { Database } from "@scalius/database/client";
 import { ValidationError } from "@scalius/core/errors";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 
 import type { PaymentProviders } from "../payments";
 import { getCheckoutFlowValidationIssues } from "./flow";
 import { type AutoFulfilMode, checkoutDocument, type CheckoutFlowSettings, type CheckoutMode, toStoreMinor } from "../settings";
 import { readStoreCurrency } from "../markets";
+
+/** The buyer-facing deposit instructions are snapshotted on every payment plan, so their size is bounded. */
+export { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH };
 
 export interface CheckoutFlowSettingsDocument extends CheckoutFlowSettings {
     /** 0 until the first save. */
@@ -60,6 +64,9 @@ export async function saveCheckoutFlowSettingsDocument(
     }
     if (input.codDepositDefaultProductPolicy !== undefined && input.codDepositDefaultProductPolicy !== "all" && input.codDepositDefaultProductPolicy !== "selected") {
         throw new ValidationError("Cash on delivery deposit default product policy must be all or selected.");
+    }
+    if (input.codDepositInstructions !== undefined && input.codDepositInstructions.length > COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH) {
+        throw new ValidationError(`Cash on delivery deposit instructions must be ${COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH} characters or fewer.`);
     }
 
     const storeCurrency = await readStoreCurrency(db);

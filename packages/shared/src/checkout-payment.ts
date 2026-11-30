@@ -6,6 +6,12 @@ export interface ManualCodDepositQuote {
   balanceMinor: number;
 }
 
+/**
+ * The buyer-facing deposit instructions are snapshotted on every payment plan
+ * and travel in the quote fingerprint, so their size is bounded.
+ */
+export const COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH = 2000;
+
 /** The reviewed terms used to fingerprint the quote and prepare its order. */
 export interface ManualCodDepositTerms extends ManualCodDepositQuote {
   percent: number | null;
@@ -14,12 +20,13 @@ export interface ManualCodDepositTerms extends ManualCodDepositQuote {
   originalAmountMinor: number;
 }
 
-/** Round up to a pricing increment and leave a positive balance for COD. */
 /**
  * The percentage-mode deposit for one order, in minor units.
  *
  * The percentage is a share of the qualifying merchandise, so the first
- * argument is that value: it is never the order total.
+ * argument is that value: it is never the order total. The result is rounded
+ * up to the pricing increment and always leaves a positive balance for the
+ * courier to collect.
  */
 export function manualCodPercentageDepositMinor(qualifyingMinor: number, percent: number, incrementMinor: number): number {
   const step = Math.max(1, incrementMinor);
