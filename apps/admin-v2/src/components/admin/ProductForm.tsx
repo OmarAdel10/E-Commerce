@@ -56,10 +56,7 @@ import {
   LazyCodDepositPolicyCard,
   LazyDigitalDeliveryCard,
   LazyGiftCardProductCard,
-  LazyOrganizationCard,
-  LazyPublishingCard,
   LazyProductSearchListing,
-  LazyWarrantyCard,
 } from "./product-form/LazyProductCards";
 import { ShippingCard } from "./product-form/ShippingCard";
 import { CollapsibleCard } from "./product-form/CollapsibleCard";
@@ -67,6 +64,9 @@ import { ProductEditorSlotsContext, type ProductEditorSlots } from "./product-fo
 import { StatusCard } from "./product-form/StatusCard";
 import { OnlinePaymentNote } from "./product-form/OnlinePaymentNote";
 import { ProductKindRulesContext, productKindRules } from "./product-form/product-kind-rules";
+import { OrganizationCard } from "./product-form/OrganizationCard";
+import { WarrantyCard } from "./product-form/WarrantyCard";
+import { PublishingCard } from "./product-form/PublishingCard";
 import { useProductSubmit } from "./product-form/hooks/useProductSubmit";
 import { ProductSectionsProvider, useProductSections } from "./product-form/merchandising/product-sections";
 import { LoadingFallback } from "./shared/LoadingFallback";
@@ -568,12 +568,8 @@ function ProductEditor({
                 <ProductStatusCard form={form} isEdit={isEdit} getStorefrontPath={getStorefrontPath} readOnly={readOnly} />
               </fieldset>
               <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-              <React.Suspense fallback={<div className="min-h-22" aria-hidden />}>
-                <LazyPublishingCard form={form} readOnly={readOnly} />
-              </React.Suspense>
-              <React.Suspense fallback={<div className="min-h-22" aria-hidden />}>
-                <LazyOrganizationCard form={form} categories={categories} brandName={brandName} readOnly={readOnly} />
-              </React.Suspense>
+              <PublishingCard form={form} readOnly={readOnly} />
+              <OrganizationCard form={form} categories={categories} brandName={brandName} readOnly={readOnly} />
               </fieldset>
               {isEdit && productId ? (
                 <React.Suspense fallback={<LoadingFallback height="h-40" />}>
@@ -583,9 +579,7 @@ function ProductEditor({
                 <AfterSaveCard title={t("productPage")} />
               )}
               <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-              <React.Suspense fallback={<div className="min-h-22" aria-hidden />}>
-                <LazyWarrantyCard form={form} readOnly={readOnly} />
-              </React.Suspense>
+              <WarrantyCard form={form} readOnly={readOnly} />
               <React.Suspense fallback={<div className="min-h-22" aria-hidden />}>
                 <LazyCodDepositPolicyCard form={form} readOnly={readOnly} />
               </React.Suspense>
