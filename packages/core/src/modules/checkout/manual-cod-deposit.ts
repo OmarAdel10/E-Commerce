@@ -120,12 +120,12 @@ function resolveCodDepositQualifying(
         if (line.isGiftCard) continue;
         if (!Number.isFinite(line.unitPriceMinor) || line.unitPriceMinor < 0) {
             throw new ValidationError(
-                `Invalid unit price for product ${line.productId}: ${String(line.unitPriceMinor)}. Must be a non-negative finite number.`,
+                `Invalid unit price for a cart line: ${String(line.unitPriceMinor)}. Must be a non-negative finite number.`,
             );
         }
         if (!Number.isInteger(line.quantity) || line.quantity < 1) {
             throw new ValidationError(
-                `Invalid quantity for product ${line.productId}: ${String(line.quantity)}. Must be a whole number >= 1.`,
+                `Invalid quantity for a cart line: ${String(line.quantity)}. Must be a whole number >= 1.`,
             );
         }
         // The order-level discount is authoritative data too: a corrupt value
@@ -134,7 +134,7 @@ function resolveCodDepositQualifying(
         // qualifying value to zero (see lineQualifyingValue).
         if (!Number.isFinite(line.discountMinor) || line.discountMinor < 0) {
             throw new ValidationError(
-                `Invalid discount for product ${line.productId}: ${String(line.discountMinor)}. Must be a non-negative finite number.`,
+                `Invalid discount for a cart line: ${String(line.discountMinor)}. Must be a non-negative finite number.`,
             );
         }
         const stored = productPolicyById.get(line.productId);
@@ -144,7 +144,7 @@ function resolveCodDepositQualifying(
         // requirement without its authoritative data, so fail closed.
         if (!productPolicyById.has(line.productId)) {
             throw new ValidationError(
-                `Missing authoritative deposit policy for product ${line.productId}.`,
+                "Missing authoritative deposit policy for a cart line.",
             );
         }
         const effective = resolveProductDepositPolicy(

@@ -230,6 +230,25 @@ describe("resolveManualCodDeposit", () => {
     });
   });
 
+  it("accepts the smallest percentage deposit on the qualifying value", () => {
+    // One percent is the smallest deposit the settings allow: it must be
+    // priced, not refused.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 1 },
+      baseQuote,
+      shopCurrency,
+      baseCart,
+      providers(),
+      100000,
+    );
+    expect(error).toBeNull();
+    expect(terms).toMatchObject({
+      depositMinor: 1000,
+      balanceMinor: 99000,
+      percent: 1,
+    });
+  });
+
   it("refuses the order when the stored percentage cannot be a deposit", () => {
     // A percentage of zero or less is a corrupt setting, not a small deposit:
     // the order is refused instead of being placed without a deposit.
@@ -488,7 +507,7 @@ describe("resolveCodDepositQualifyingValue", () => {
         policies,
         "all",
       ),
-    ).toThrow(/Invalid discount for product prod_required/);
+    ).toThrow(/Invalid discount for a cart line/);
   });
 
   it("rejects a non-finite order-level discount instead of changing the basis", () => {
@@ -500,7 +519,32 @@ describe("resolveCodDepositQualifyingValue", () => {
         policies,
         "all",
       ),
-    ).toThrow(/Invalid discount for product prod_required/);
+    ).toThrow(/Invalid discount for a cart line/);
+  });
+
+  it("keeps the internal product id out of the corrupt price error", () => {
+    // The buyer reads this message: it must not carry an internal product id.
+    expect(() =>
+      resolveCodDepositQualifyingValue(
+        [
+          { productId: "prod_internal_42", quantity: 1, unitPriceMinor: Number.NaN, isGiftCard: false, discountMinor: 0 },
+        ],
+        new Map([["prod_internal_42", "required"]]),
+        "all",
+      ),
+    ).toThrow(/Invalid unit price for a cart line/);
+  });
+
+  it("keeps the internal product id out of the missing policy error", () => {
+    expect(() =>
+      resolveCodDepositQualifyingValue(
+        [
+          { productId: "prod_internal_42", quantity: 1, unitPriceMinor: 10000, isGiftCard: false, discountMinor: 0 },
+        ],
+        new Map(),
+        "all",
+      ),
+    ).toThrow(/Missing authoritative deposit policy for a cart line/);
   });
 
   it("inherit products require a deposit when the global default is all", () => {
@@ -528,6 +572,18 @@ describe("resolveCodDepositQualifyingValue", () => {
       "all",
     );
     expect(value).toBe(12000);
+  });
+
+  it("fails closed when a product carries a corrupt stored policy", () => {
+    // A stored policy the store does not know must not silently exempt the
+    // product: the order fails closed.
+    expect(() =>
+      resolveCodDepositQualifyingValue(
+        [{ productId: "prod_corrupt", quantity: 1, unitPriceMinor: 10000, isGiftCard: false, discountMinor: 0 }],
+        new Map([["prod_corrupt", "bogus"]]),
+        "all",
+      ),
+    ).toThrow(/Invalid manual COD deposit policy: bogus/);
   });
 
   it("returns zero for an empty cart", () => {
@@ -716,6 +772,23 @@ describe("resolveCodDepositQualifyingValue", () => {
     }).toThrow(ValidationError);
   });
 
+  it("rejects a NaN quantity for a required product", () => {
+    // A quantity that is not a number is corrupt authoritative data and
+    // fails closed instead of pricing the line.
+    const policies = new Map<string, string | null>([
+      ["prod_required", "required"],
+    ]);
+    expect(() => {
+      resolveCodDepositQualifyingValue(
+        [
+          { productId: "prod_required", quantity: Number.NaN, unitPriceMinor: 10000, isGiftCard: false, discountMinor: 0 },
+        ],
+        policies,
+        "all",
+      );
+    }).toThrow(ValidationError);
+  });
+
   it("rejects Infinity unit price for a required product", () => {
     const policies = new Map<string, string | null>([
       ["prod_required", "required"],
@@ -893,7 +966,7 @@ describe("resolveCodDepositQualifyingMerchandiseMinor", () => {
     expect(value).toBe(10000);
   });
 
-  it("uses the tax-inclusive line price of the authoritative quote as the basis", () => {
+  it("uses the cart line price with the quote discount as the basis", () => {
     // The quote prices the line at 11000 with the 1000 tax already inside it:
     // the deposit basis is that price, never the price plus its tax again.
     const value = resolveCodDepositQualifyingMerchandiseMinor({
@@ -905,7 +978,7 @@ describe("resolveCodDepositQualifyingMerchandiseMinor", () => {
     expect(value).toBe(11000);
   });
 
-  it("uses the tax-exclusive line price of the authoritative quote as the basis", () => {
+  it("keeps the tax-exclusive cart line price as the basis", () => {
     // The quote prices the line at 10000 without tax: the deposit basis is
     // that price, never the price plus a tax the quote did not apply.
     const value = resolveCodDepositQualifyingMerchandiseMinor({
