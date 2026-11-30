@@ -3,6 +3,7 @@ import { createSqliteD1Database, type SqliteTestDatabase } from "@scalius/databa
 import { systemSettingsRoutes } from "./system";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { AppError } from "@scalius/core/errors";
+import { maxMajorAmount } from "@scalius/shared/money";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 describe("admin settings system", () => {
@@ -134,6 +135,27 @@ describe("admin settings system", () => {
     expect(response.status).toBe(200);
   });
 
+  it("PUT /checkout-flow rejects deposit instructions over the length limit with 400", async () => {
+    const app = appWithDb();
+    const getResp = await app.request("/checkout-flow", {}, env);
+    const getJson = (await getResp.json()) as { success: boolean; data: { revision: number } };
+    const revision = getJson.data.revision;
+
+    const response = await app.request("/checkout-flow", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guestCheckoutEnabled: true,
+        checkoutMode: "all",
+        partialPaymentEnabled: false,
+        partialPaymentAmount: 0,
+        codDepositInstructions: "x".repeat(2001),
+        expectedRevision: revision,
+      }),
+    }, env);
+    expect(response.status).toBe(400);
+  });
+
   it("saves fixed and percentage modes using the current revision and preserves the omitted amount", async () => {
     const app = appWithDb();
     async function read() {
@@ -166,6 +188,45 @@ describe("admin settings system", () => {
 
     expect((await save(fixed.revision, "percentage", 15)).status).toBe(200);
     expect(await read()).toMatchObject({ codDepositMode: "percentage", codDepositPercent: 15, codDepositAmount: 75 });
+  });
+
+  it("PUT /checkout-flow refuses a deposit amount above the money ceiling", async () => {
+    const app = appWithDb();
+    async function read() {
+      const response = await app.request("/checkout-flow", {}, env);
+      expect(response.status).toBe(200);
+      const body = await response.json() as { data: { revision: number } };
+      return body.data;
+    }
+    const save = (expectedRevision: number, amount: number) => app.request("/checkout-flow", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guestCheckoutEnabled: true,
+        checkoutMode: "all",
+        partialPaymentEnabled: false,
+        partialPaymentAmount: 0,
+        codDepositEnabled: true,
+        codDepositMode: "fixed",
+        codDepositAmount: amount,
+        expectedRevision,
+      }),
+    }, env);
+
+    // The ceiling is the largest sum the money layer can carry in the store
+    // currency: the store prices in BDT, two decimal places, so the ceiling
+    // is 90 billion taka in major units.
+    const ceiling = maxMajorAmount(2);
+    const { revision } = await read();
+    expect((await save(revision, ceiling)).status).toBe(200);
+
+    // One above it cannot be carried, so the settings refuse it.
+    const afterCeiling = await read();
+    const refused = await save(afterCeiling.revision, ceiling + 1);
+    expect(refused.status).toBe(400);
+    const body = (await refused.json()) as { success: boolean; error: { code: string; message: string } };
+    expect(body.success).toBe(false);
+    expect(body.error.message).toContain("or less");
   });
 
   it("PUT /checkout-flow accepts codDepositDefaultProductPolicy = 'selected'", async () => {

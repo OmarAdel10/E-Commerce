@@ -178364,7 +178364,8 @@
                           "maximum": 99
                         },
                         "codDepositInstructions": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         },
                         "codDepositDefaultProductPolicy": {
                           "type": "string",
@@ -178566,7 +178567,8 @@
                     "maximum": 99
                   },
                   "codDepositInstructions": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "expectedRevision": {
                     "type": "integer",
@@ -178650,7 +178652,8 @@
                           "maximum": 99
                         },
                         "codDepositInstructions": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 2000
                         },
                         "codDepositDefaultProductPolicy": {
                           "type": "string",

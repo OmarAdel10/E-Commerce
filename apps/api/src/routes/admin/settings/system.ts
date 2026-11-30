@@ -50,7 +50,7 @@ import {
     type SettingsDocumentWriteRequest,
     settingsMirror,
 } from "@scalius/core/settings-store";
-import { getCheckoutFlowSettingsDocument, saveCheckoutFlowSettingsDocument } from "@scalius/core/modules/checkout";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH, getCheckoutFlowSettingsDocument, saveCheckoutFlowSettingsDocument } from "@scalius/core/modules/checkout";
 
 import { buildClearNotificationProviderBlocksStatement } from "@scalius/core/modules/notifications";
 import {
@@ -326,7 +326,7 @@ const checkoutFlowSettingsSchema = z.object({
     /** Percentage-mode deposit: whole percent 0-99 of the qualifying merchandise after discounts (shipping excluded). */
     codDepositPercent: z.number().min(0).max(99),
     /** Merchant-authored payment instructions shown to the buyer; snapshotted at order placement. */
-    codDepositInstructions: z.string(),
+    codDepositInstructions: z.string().max(COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH, `Use ${COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH} characters or fewer.`),
     /** Global default product policy: `all` = every product requires a deposit when enabled; `selected` = only products with `codDepositPolicy = "required"`. Omit to keep. */
     codDepositDefaultProductPolicy: z.enum(["all", "selected"]),
     revision: z.number().int().nonnegative(),
