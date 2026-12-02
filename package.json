@@ -57,6 +57,7 @@
     "quality:storefront": "node scripts/storefront-quality.mjs",
     "test:browser:manual-cod-deposit": "node --test apps/storefront/scripts/manual-cod-deposit.browser.mjs",
     "test:browser:manual-cod-deposit-acceptance": "node --test apps/storefront/scripts/manual-cod-deposit-acceptance.browser.mjs",
+    "test:browser:manual-cod-deposit-acceptance:bootstrap": "node apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap.mjs",
     "quality:admin": "node scripts/admin-quality.mjs",
     "fidelity:check": "node scripts/storefront-fidelity/check.mjs",
     "check:dist-secrets": "node scripts/check-dist-secrets.mjs",
