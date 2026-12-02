@@ -15,9 +15,9 @@ function checkNames(table: Parameters<typeof getTableConfig>[0]): string[] {
 }
 
 describe("CURRENT_DATABASE_SCHEMA — version contract", () => {
-    it("is at version 193 (0193_payment_plan_cod_deposit_snapshot)", () => {
-        expect(CURRENT_DATABASE_SCHEMA.version).toBe(193);
-        expect(CURRENT_DATABASE_SCHEMA.name).toBe("0193_payment_plan_cod_deposit_snapshot");
+    it("is at version 194 (0194_payment_plan_cod_deposit_snapshot_immutable)", () => {
+        expect(CURRENT_DATABASE_SCHEMA.version).toBe(194);
+        expect(CURRENT_DATABASE_SCHEMA.name).toBe("0194_payment_plan_cod_deposit_snapshot_immutable");
     });
 });
 
@@ -31,11 +31,11 @@ describe("CURRENT_DATABASE_SCHEMA_MIGRATIONS — migration 190 entry", () => {
         );
     });
 
-    it("has 144 migrations (versions 50 through 193)", () => {
-        expect(CURRENT_DATABASE_SCHEMA_MIGRATIONS.length).toBe(144);
+    it("has 145 migrations (versions 50 through 194)", () => {
+        expect(CURRENT_DATABASE_SCHEMA_MIGRATIONS.length).toBe(145);
     });
 
-    it("versions are sequential from 50 to 193", () => {
+    it("versions are sequential from 50 to 194", () => {
         for (let i = 0; i < CURRENT_DATABASE_SCHEMA_MIGRATIONS.length; i += 1) {
             expect(CURRENT_DATABASE_SCHEMA_MIGRATIONS[i]!.version).toBe(50 + i);
         }
@@ -57,8 +57,8 @@ describe("assertDatabaseSchemaCompatible — validation", () => {
 
     it("accepts a complete valid migration ledger", () => {
         const result = assertDatabaseSchemaCompatible(validRows);
-        expect(result.version).toBe(193);
-        expect(result.name).toBe("0193_payment_plan_cod_deposit_snapshot");
+        expect(result.version).toBe(194);
+        expect(result.name).toBe("0194_payment_plan_cod_deposit_snapshot_immutable");
     });
 
     it("rejects missing ledger", () => {
@@ -72,29 +72,29 @@ describe("assertDatabaseSchemaCompatible — validation", () => {
 
     it("rejects wrong row count", () => {
         expect(() => assertDatabaseSchemaCompatible(validRows.slice(0, -1))).toThrow(
-            "Database schema migration ledger has 143 row(s); expected 144.",
+            "Database schema migration ledger has 144 row(s); expected 145.",
         );
     });
 
-    it("rejects a divergent sourceSha256 at version 193", () => {
+    it("rejects a divergent sourceSha256 at version 194", () => {
         const tampered: Array<{ version: number; name: string; sourceSha256: string }> = [...validRows];
         tampered[tampered.length - 1] = {
             ...tampered[tampered.length - 1]!,
             sourceSha256: "0".repeat(64),
         };
         expect(() => assertDatabaseSchemaCompatible(tampered)).toThrow(
-            "Database schema migration ledger diverges at version 193.",
+            "Database schema migration ledger diverges at version 194.",
         );
     });
 
-    it("rejects a divergent name at version 193", () => {
+    it("rejects a divergent name at version 194", () => {
         const tampered: Array<{ version: number; name: string; sourceSha256: string }> = [...validRows];
         tampered[tampered.length - 1] = {
             ...tampered[tampered.length - 1]!,
-            name: "0193_tampered_name",
+            name: "0194_tampered_name",
         };
         expect(() => assertDatabaseSchemaCompatible(tampered)).toThrow(
-            "Database schema migration ledger diverges at version 193.",
+            "Database schema migration ledger diverges at version 194.",
         );
     });
 

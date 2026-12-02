@@ -22,8 +22,8 @@ export const DATABASE_SCHEMA_LEGACY_BASELINE = {
 } as const;
 
 export const CURRENT_DATABASE_SCHEMA = {
-  version: 193,
-  name: "0193_payment_plan_cod_deposit_snapshot",
+  version: 194,
+  name: "0194_payment_plan_cod_deposit_snapshot_immutable",
 } as const;
 
 export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
@@ -746,6 +746,11 @@ export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
     version: 193,
     name: "0193_payment_plan_cod_deposit_snapshot",
     sourceSha256: "77100a447fc7be85e54f5613c601f6a28dae169835dbbd8600e52e4346c0a9ef",
+  },
+  {
+    version: 194,
+    name: "0194_payment_plan_cod_deposit_snapshot_immutable",
+    sourceSha256: "9a1c0716cbaeea008f43815ee5db2df0e2ee2704ead6002798aa5abb6a94ae95",
   },
 ] as const;
 
