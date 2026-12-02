@@ -30,7 +30,7 @@ const checkoutGatewaySchema = z.object({
   currencies: z.array(z.string()).max(4),
   /**
    * The delivery countries it serves, when not every country (cash on
-   * delivery: ["BD"]). Checkout hides it for a delivery elsewhere; pickup
+   * delivery: ["BD", "EG"]). Checkout hides it for a delivery elsewhere; pickup
    * and orders that ship nothing have no delivery country.
    */
   countries: z.array(z.string().length(2)).max(250).optional(),

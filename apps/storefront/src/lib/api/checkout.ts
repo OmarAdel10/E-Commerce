@@ -22,7 +22,7 @@ export interface GatewayConfig {
   dueInDays?: number;
   publishableKey?: string;   // Stripe only
   currencies?: string[];
-  /** The delivery countries it serves, when not every country (cash on delivery: ["BD"]). */
+  /** The delivery countries it serves, when not every country (cash on delivery: ["BD", "EG"]). */
   countries?: string[];
   testMode?: boolean;
   amountLimits?: {
