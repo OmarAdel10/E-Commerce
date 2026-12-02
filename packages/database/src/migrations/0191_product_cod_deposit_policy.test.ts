@@ -425,7 +425,11 @@ describe("migration 0193_payment_plan_cod_deposit_snapshot", () => {
   });
 });
 
-describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL", () => {
+// Sidecar isolation: this block applies the PostgreSQL sidecars to a bare
+// database with hand-made tables so it can assert the sidecar-only behaviour.
+// The supported canonical provisioning path (a fresh database compiled from
+// the SQLite migration chain) is covered by deposit-canonical.postgres-native.test.ts.
+describe.skipIf(!nativePostgresUrl())("migrations 0191-0193 PostgreSQL sidecar isolation", () => {
   const client = new Client({ connectionString: nativePostgresUrl() });
   // The shims this test installs in a bare database, dropped when it ends.
   const dropStatements: string[] = [];
