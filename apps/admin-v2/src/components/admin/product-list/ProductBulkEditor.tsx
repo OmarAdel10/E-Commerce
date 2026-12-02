@@ -38,13 +38,18 @@ import { productBulkEditMessages } from "~/i18n/product-bulk-edit";
 import { productMessages } from "~/i18n/products";
 import {
   captureBulkEditBaseline,
-  hasBulkEditChanges,
   readBulkRow,
   samePricePair,
   type BulkEditBaseline,
   type BulkEditDraft,
   type BulkRowRead,
 } from "./bulk-edit-baseline";
+import {
+  advanceBulkEditSession,
+  bulkEditSessionDirty,
+  startBulkEditSession,
+  type BulkEditSession,
+} from "./bulk-edit-session";
 import { saveBulkProductRow } from "./bulk-edit-save";
 
 type BulkProduct = ApiResult<typeof getApiV1AdminProductsBulkEdit>["products"][number];
@@ -142,16 +147,15 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
     () => Object.fromEntries(loaded.map((product) => [product.id, draftOf(product, (price, discount) => salePrice(price, discount))])),
     [loaded, salePrice],
   );
-  const [edits, setEdits] = useState<Record<string, ProductDraft>>({});
-  // The values each row held when the merchant started editing it, and the
-  // revision they came from: the draft is compared with this baseline, never
-  // with a refetched row, so a write by another admin cannot turn an
-  // untouched cell into a change and overwrite it with a stale value.
-  const [baselines, setBaselines] = useState<Record<string, BulkEditBaseline>>({});
+  // The edit session of every row the merchant touched: the row it received
+  // and what the merchant changed since. The session is pinned to the row the
+  // grid received, so a refetch (another admin's write) never rebases the
+  // merchant's diff and the write stays guarded by the received revision.
+  const [sessions, setSessions] = useState<Record<string, BulkEditSession>>({});
   const [failures, setFailures] = useState<Record<string, string>>({});
   const revisions = useMemo(() => Object.fromEntries(loaded.map((product) => [product.id, product.aggregateRevision])), [loaded]);
-  const draft = (id: string) => edits[id] ?? base[id]!;
-  const baselineOf = (id: string): BulkEditBaseline | undefined => baselines[id];
+  const draft = (id: string) => sessions[id]?.draft ?? base[id]!;
+  const baselineOf = (id: string): BulkEditBaseline | undefined => sessions[id]?.baseline;
   // The row as the server holds it right now. It tells a lost response from a
   // write that never reached the server: a row that already holds the patch
   // means the write landed. A failed read stays apart from an absent row, so
@@ -162,19 +166,20 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
       return fresh?.products.find((row) => row.id === id) ?? null;
     });
   const change = (id: string, patch: Partial<ProductDraft>) => {
-    setBaselines((current) => current[id]
-      ? current
+    setSessions((current) => {
       // The revision comes from the loaded row, never from a guess: a write
       // guarded by the wrong revision would be rejected as a conflict.
-      : { ...current, [id]: captureBulkEditBaseline(base[id]!, revisions[id]!) });
-    setEdits((current) => ({ ...current, [id]: { ...(current[id] ?? base[id]!), ...patch } }));
+      const received = base[id] ? captureBulkEditBaseline(base[id]!, revisions[id]!) : undefined;
+      const next = startBulkEditSession(received, patch, current[id]);
+      if (!next) return current;
+      return { ...current, [id]: next };
+    });
   };
 
   const changed = loaded.filter((product) => {
-    const next = edits[product.id];
-    if (!next) return false;
-    const was = baselineOf(product.id)?.draft ?? base[product.id]!;
-    return hasBulkEditChanges(next, was, product.skus.map((sku) => sku.id));
+    const session = sessions[product.id];
+    if (!session) return false;
+    return bulkEditSessionDirty(session, product.skus.map((sku) => sku.id));
   });
   const priceProblem = (product: BulkProduct) => {
     const pair = draft(product.id).pair;
@@ -224,18 +229,18 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
           },
           // Every accepted write moves the baseline forward, so a retry sends
           // only what the server still misses.
-          (progress) => setBaselines((current) => ({
-            ...current,
-            [product.id]: { draft: progress.acknowledged, revision: progress.revision },
-          })),
+          (progress) => setSessions((current) => {
+            const session = current[product.id];
+            if (!session) return current;
+            return { ...current, [product.id]: advanceBulkEditSession(session, progress.acknowledged, progress.revision) };
+          }),
           {
             rowFailed: t("bulkEditRowFailed"),
             weightChanged: t("bulkEditWeightChanged"),
             rowChanged: t("bulkEditRowChanged"),
           },
         );
-        setEdits((current) => { const { [product.id]: _, ...rest } = current; return rest; });
-        setBaselines((current) => { const { [product.id]: _, ...rest } = current; return rest; });
+        setSessions((current) => { const { [product.id]: _, ...rest } = current; return rest; });
       } catch (error) {
         problems[product.id] = getServerFnError(error, t("bulkEditRowFailed"));
       }
@@ -251,7 +256,7 @@ function BulkEditorGrid({ ids }: { ids: string[] }) {
     dirty: changed.length > 0,
     invalid,
     save,
-    discard: () => { setEdits({}); setBaselines({}); setFailures({}); },
+    discard: () => { setSessions({}); setFailures({}); },
   });
 
   const statusOptions = [
