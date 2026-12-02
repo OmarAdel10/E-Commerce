@@ -47,6 +47,20 @@ export interface Category {
  */
 export const DEFAULT_COD_DEPOSIT_POLICY = "inherit" as const;
 
+/** The manual COD deposit policy a product carries. */
+export type CodDepositPolicy = "inherit" | "required" | "exempt";
+
+/**
+ * The deposit policy a product carries, read from what the server holds.
+ *
+ * A product without a stored policy follows the store's default, and so does
+ * a stored policy the form does not know: the form always shows a policy it
+ * can save, and the checkout resolves the effective policy from the store's
+ * default either way.
+ */
+export const codDepositPolicyOf = (value: string | null | undefined): CodDepositPolicy =>
+  value === "required" || value === "exempt" ? value : DEFAULT_COD_DEPOSIT_POLICY;
+
 export const productFormSchema = z.object({
   id: z.string().optional(),
   /** 1 to 255 characters, as Shopify's: "TV" is a title. */

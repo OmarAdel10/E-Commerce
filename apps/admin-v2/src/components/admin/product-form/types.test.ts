@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  codDepositPolicyOf,
   DEFAULT_COD_DEPOSIT_POLICY,
   DEFAULT_PRODUCT_CONDITION,
   productFormSchema,
@@ -60,5 +61,22 @@ describe("productFormSchema — the deposit policy", () => {
 describe("DEFAULT_COD_DEPOSIT_POLICY", () => {
   it("starts a product on the store's default", () => {
     expect(DEFAULT_COD_DEPOSIT_POLICY).toBe("inherit");
+  });
+});
+
+describe("codDepositPolicyOf", () => {
+  it("keeps a stored override", () => {
+    expect(codDepositPolicyOf("required")).toBe("required");
+    expect(codDepositPolicyOf("exempt")).toBe("exempt");
+    expect(codDepositPolicyOf("inherit")).toBe("inherit");
+  });
+
+  it("falls back to the store's default for a product without a stored policy", () => {
+    expect(codDepositPolicyOf(null)).toBe("inherit");
+    expect(codDepositPolicyOf(undefined)).toBe("inherit");
+  });
+
+  it("falls back to the store's default for a policy the form does not know", () => {
+    expect(codDepositPolicyOf("something_else")).toBe("inherit");
   });
 });
