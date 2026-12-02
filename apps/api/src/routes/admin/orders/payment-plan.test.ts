@@ -114,7 +114,14 @@ describe("admin order payment-plan reads", () => {
         return body.data.plan!.qualifyingProductIds;
       }
 
+      // The deposit snapshot on a plan is frozen once the order is placed.
+      expect(() => fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = ? WHERE order_id = ?").run('["p_mug", "p_other"]', orderId))
+        .toThrow(/immutable/);
+
       // A list that holds something else than ids keeps the ids it holds.
+      // Only a database written before the snapshot was frozen can hold such a
+      // row, so the trigger is dropped for the reads below.
+      fixture.sqlite.exec("DROP TRIGGER payment_plans_cod_deposit_snapshot_immutable");
       fixture.sqlite.prepare("UPDATE payment_plans SET qualifying_product_ids = ? WHERE order_id = ?").run('["p_mug", 42, null]', orderId);
       expect(await readQualifyingIds()).toEqual(["p_mug"]);
 
