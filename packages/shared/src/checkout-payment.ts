@@ -27,8 +27,27 @@ export interface ManualCodDepositTerms extends ManualCodDepositQuote {
  * argument is that value: it is never the order total. The result is rounded
  * up to the pricing increment and always leaves a positive balance for the
  * courier to collect.
+ *
+ * Supported input domain: a finite, non-negative qualifying value, a
+ * percentage between 0 and 100, and a finite, non-negative increment (an
+ * increment of 0 means no rounding beyond minor units). Anything else is
+ * invalid financial input and fails closed with a `RangeError`.
+ *
+ * No qualifying merchandise is not a share of anything: it returns 0, which
+ * the deposit decision reads as an ordinary cash-on-delivery order.
  */
 export function manualCodPercentageDepositMinor(qualifyingMinor: number, percent: number, incrementMinor: number): number {
+  if (!Number.isFinite(qualifyingMinor) || qualifyingMinor < 0) {
+    throw new RangeError("The qualifying merchandise value must be finite and non-negative.");
+  }
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    throw new RangeError("The deposit percentage must be a number between 0 and 100.");
+  }
+  if (!Number.isFinite(incrementMinor) || incrementMinor < 0) {
+    throw new RangeError("The currency increment must be a finite non-negative number.");
+  }
+  // Nothing to take a share of: the deposit is zero, never a negative amount.
+  if (qualifyingMinor === 0) return 0;
   const step = Math.max(1, incrementMinor);
   const rounded = Math.ceil(qualifyingMinor * percent / 100 / step) * step;
   return rounded >= qualifyingMinor ? rounded - step : rounded;

@@ -39,6 +39,31 @@ describe("manualCodPercentageDepositMinor", () => {
     // incrementMinor = 0 → step = 1, so no rounding beyond integer
     expect(manualCodPercentageDepositMinor(10000, 25, 0)).toBe(2500);
   });
+
+  it("returns 0 when there is no qualifying merchandise", () => {
+    // No qualifying merchandise means ordinary COD, never a negative deposit.
+    expect(manualCodPercentageDepositMinor(0, 50, incrementMinor)).toBe(0);
+    expect(manualCodPercentageDepositMinor(0, 0, incrementMinor)).toBe(0);
+    expect(manualCodPercentageDepositMinor(0, 50, 1)).toBe(0);
+  });
+
+  it("refuses an invalid qualifying value", () => {
+    // Invalid financial input fails closed instead of pricing a bogus deposit.
+    expect(() => manualCodPercentageDepositMinor(-1, 50, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(Number.NaN, 50, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(Number.POSITIVE_INFINITY, 50, incrementMinor)).toThrow(RangeError);
+  });
+
+  it("refuses an invalid percentage", () => {
+    expect(() => manualCodPercentageDepositMinor(10000, Number.NaN, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(10000, -1, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(10000, 101, incrementMinor)).toThrow(RangeError);
+  });
+
+  it("refuses an invalid increment", () => {
+    expect(() => manualCodPercentageDepositMinor(10000, 20, Number.NaN)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(10000, 20, -1)).toThrow(RangeError);
+  });
 });
 
 describe("isDepositPaymentRequired", () => {

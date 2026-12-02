@@ -383,12 +383,6 @@ export function resolveManualCodDeposit(
             error: new ValidationError("Cash on delivery is unavailable for this order: the deposit percentage must be a whole number between 1 and 99."),
         };
     }
-    if (maxQualifyingDeposit <= 0) {
-        // The qualifying merchandise is worth less than one currency increment,
-        // so it cannot carry a collectable cash deposit. The order stays a
-        // normal COD order without a deposit plan instead of being refused.
-        return { terms: null, error: null };
-    }
     // The deposit amount before capping, persisted for auditability. In fixed
     // mode this is the amount the merchant configured; in percentage mode it is
     // the amount the percentage computes. A fixed deposit may be capped at the
@@ -408,18 +402,30 @@ export function resolveManualCodDeposit(
                 error: new ValidationError("Cash on delivery is unavailable for this order: the deposit amount is not a valid amount."),
             };
         }
+        if (configuredAmountMinor <= 0) {
+            return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be greater than zero.") };
+        }
     } else {
-        configuredAmountMinor = manualCodPercentageDepositMinor(qualifyingMerchandiseMinor, percent, step);
-    }
-    if (percent !== null && configuredAmountMinor <= 0) {
-        // The percentage cannot be collected on the currency increment without
-        // consuming the whole qualifying merchandise. The order stays a normal
-        // COD order without a deposit plan: the buyer is never charged the
-        // configured percentage times over.
-        return { terms: null, error: null };
-    }
-    if (configuredAmountMinor <= 0) {
-        return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be greater than zero.") };
+        try {
+            configuredAmountMinor = manualCodPercentageDepositMinor(qualifyingMerchandiseMinor, percent, step);
+        } catch {
+            // The percentage or the increment is not usable financial data. The
+            // order is refused instead of failing with a server error.
+            return {
+                terms: null,
+                error: new ValidationError("Cash on delivery is unavailable for this order: the deposit percentage is not a valid deposit."),
+            };
+        }
+        if (configuredAmountMinor <= 0) {
+            // The percentage cannot be represented at the currency increment
+            // without consuming the whole qualifying merchandise. The order is
+            // refused: a deposit the merchant configured must never turn into a
+            // plain COD order without one.
+            return {
+                terms: null,
+                error: new ValidationError("Cash on delivery is unavailable for this order: the deposit percentage cannot be represented at the currency increment."),
+            };
+        }
     }
     // A merchant-configured amount is kept exactly as configured: an
     // off-increment fixed deposit stays off the increment, and the cash balance
@@ -430,6 +436,16 @@ export function resolveManualCodDeposit(
     const cappedDeposit = configuredAmountMinor > qualifyingMerchandiseMinor
         ? maxQualifyingDeposit
         : configuredAmountMinor;
+    if (cappedDeposit <= 0) {
+        // The qualifying merchandise is worth less than one currency increment,
+        // so the capped deposit cannot be represented in the currency the cash
+        // is collected in. The order is refused instead of silently becoming a
+        // plain COD order without the deposit the merchant configured.
+        return {
+            terms: null,
+            error: new ValidationError("Cash on delivery is unavailable for this order: the deposit cannot be represented at the currency increment."),
+        };
+    }
     if (cappedDeposit >= quote.totalMinor) {
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order: the deposit must be less than the order total.") };
     }

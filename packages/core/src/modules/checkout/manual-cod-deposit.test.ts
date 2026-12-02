@@ -339,12 +339,11 @@ describe("resolveManualCodDeposit", () => {
     });
   });
 
-  it("leaves the order without a deposit when the percentage cannot fit the qualifying value", () => {
+  it("refuses the order when the percentage deposit cannot be represented at the currency increment", () => {
     // Qualifying merchandise is 1.00 BDT and the increment is 1.00 BDT, so 20%
-    // would round up to the whole qualifying value. The order stays a normal
-    // COD order: a percentage deposit never consumes the qualifying
-    // merchandise, and the buyer is never charged the configured percentage
-    // times over.
+    // would round up to the whole qualifying value. The order is refused: a
+    // deposit the merchant configured must never turn into a plain COD order
+    // without one.
     const { terms, error } = call(
       { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 20 },
       { totalMinor: 10000, currencyCode: "BDT" },
@@ -353,13 +352,14 @@ describe("resolveManualCodDeposit", () => {
       providers(),
       100,
     );
-    expect(error).toBeNull();
     expect(terms).toBeNull();
+    expect(error?.message).toContain("cannot be represented at the currency increment");
   });
 
-  it("keeps normal COD when the qualifying value is below one currency increment", () => {
+  it("refuses the order when the capped deposit cannot be represented at the currency increment", () => {
     // 0.50 BDT of qualifying merchandise cannot carry a 1.00 BDT cash deposit.
-    // The order stays a normal COD order instead of being refused outright.
+    // The order is refused instead of silently becoming a plain COD order
+    // without the deposit the merchant configured.
     const { terms, error } = call(
       baseSettings,
       { totalMinor: 10000, currencyCode: "BDT" },
@@ -368,8 +368,8 @@ describe("resolveManualCodDeposit", () => {
       providers(),
       50,
     );
-    expect(error).toBeNull();
     expect(terms).toBeNull();
+    expect(error?.message).toContain("cannot be represented at the currency increment");
   });
 
   it("refuses the order when the stored percentage cannot be a deposit and the qualifying value is below one increment", () => {
@@ -388,7 +388,7 @@ describe("resolveManualCodDeposit", () => {
     expect(error?.message).toContain("the deposit must be greater than zero");
   });
 
-  it("keeps normal COD for a percentage deposit below one currency increment", () => {
+  it("refuses the order for a percentage deposit below one currency increment", () => {
     const { terms, error } = call(
       { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 20 },
       { totalMinor: 10000, currencyCode: "BDT" },
@@ -397,8 +397,22 @@ describe("resolveManualCodDeposit", () => {
       providers(),
       50,
     );
-    expect(error).toBeNull();
     expect(terms).toBeNull();
+    expect(error?.message).toContain("cannot be represented at the currency increment");
+  });
+
+  it("rounds a percentage deposit up to the currency increment", () => {
+    // 100.05 BDT qualifies, 15% is 15.0075 BDT, which rounds up to 16.00 BDT.
+    const { terms, error } = call(
+      { ...baseSettings, codDepositMode: "percentage", codDepositAmount: 0, codDepositPercent: 15 },
+      { totalMinor: 100000, currencyCode: "BDT" },
+      shopCurrency,
+      baseCart,
+      providers(),
+      10005,
+    );
+    expect(error).toBeNull();
+    expect(terms).toMatchObject({ depositMinor: 1600, balanceMinor: 98400, percent: 15 });
   });
 
   it("propagates provider amount issues with the COD reason", () => {
