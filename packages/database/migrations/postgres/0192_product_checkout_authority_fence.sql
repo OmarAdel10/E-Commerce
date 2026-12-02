@@ -18,6 +18,10 @@ BEGIN
 END
 $trigger_function$;
 --> statement-breakpoint
+-- The trigger is dropped before it is created, so the migration can be
+-- replayed over a database that already carries it.
+DROP TRIGGER IF EXISTS "products_cod_deposit_policy_checkout_authority_update" ON "products";
+--> statement-breakpoint
 CREATE TRIGGER "products_cod_deposit_policy_checkout_authority_update"
 AFTER UPDATE ON "products"
 FOR EACH ROW EXECUTE FUNCTION scalius_compat."products_cod_deposit_policy_checkout_authority_update_fn"();
