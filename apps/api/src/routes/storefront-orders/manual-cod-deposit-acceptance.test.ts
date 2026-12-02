@@ -23,6 +23,10 @@ const env = { SCALIUS_SECRET: TEST_MASTER_SECRET, CREDENTIAL_ENCRYPTION_KEY: enc
 
 const MUG = { productId: "p_mug", variantId: "v_mug" } as const;
 const SVC = { productId: "p_svc", variantId: "v_svc" } as const;
+// A second physical product at the same price as the mug: an equal-value
+// required/exempt swap between the two keeps the deposit and the balance
+// identical, so only the qualifying product set tells the quotes apart.
+const CUP = { productId: "p_cup", variantId: "v_cup" } as const;
 
 function appWithDb(fixture: GiftCardCheckoutFixture) {
   const app = new OpenAPIHono<{ Bindings: Env }>();
@@ -144,6 +148,14 @@ describe("product-level manual COD deposit acceptance", () => {
       -- Quantity bundle on p_mug: "2 for 10% off" (6000 saving on 2 units @ 30000)
       INSERT INTO product_bundles (id, product_id, quantity, discount_type, discount_bps, price_minor, label, position, is_active)
         VALUES ('pbd_mug_2_10pct', 'p_mug', 2, 'percentage', 1000, NULL, '2 for 10% off', 0, 1);
+
+      -- A second physical product at the mug's price, for equal-value deposit
+      -- policy swaps.
+      INSERT INTO products (id, name, slug, price_minor, is_active)
+        VALUES ('p_cup', 'Cup', 'cup', 30000, 1);
+      INSERT INTO product_variants
+        (id, product_id, sku, price_minor, stock, reserved_stock, stock_version, is_default, track_inventory, fulfillment_kind)
+        VALUES ('v_cup', 'p_cup', 'CUP-1', 30000, 200, 0, 0, 1, 1, 'physical');
     `);
   });
   afterEach(() => fixture.close());
@@ -288,6 +300,54 @@ describe("product-level manual COD deposit acceptance", () => {
       // Inherit + selected => exempt, so the reviewed quote had no deposit; now make it required.
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const response = await placeOrder(app, first, "cr_accept_stale_0002");
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body).toMatchObject({ error: { code: "storefront_checkout_quote_conflict" } });
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
+    });
+
+    it("an equal-value product policy swap rejects a stale quote fingerprint (fixed deposit)", async () => {
+      // The mug is required and the cup is exempt, so the deposit is priced on
+      // the mug alone. Swapping the two policies keeps the qualifying value
+      // (30000), the deposit (5000) and the balance identical, but the
+      // qualifying product set changes: the reviewed quote must not be reused.
+      await writeSettings(fixture, { codDepositEnabled: true, codDepositMode: "fixed", codDepositAmount: 50, codDepositDefaultProductPolicy: "selected" });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_cup'").run();
+      const app = appWithDb(fixture);
+      const first = await quote(app, [{ ...MUG, quantity: 1 }, { ...CUP, quantity: 1 }]);
+      expect(first.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 61000 });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_cup'").run();
+      const response = await placeOrder(app, first, "cr_accept_stale_0003", {
+        items: [
+          { productId: "p_mug", variantId: "v_mug", quantity: 1, price: 300 },
+          { productId: "p_cup", variantId: "v_cup", quantity: 1, price: 300 },
+        ],
+      });
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body).toMatchObject({ error: { code: "storefront_checkout_quote_conflict" } });
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
+    });
+
+    it("an equal-value product policy swap rejects a stale quote fingerprint (percentage deposit)", async () => {
+      // The same swap in percentage mode: 25% of 30000 is 7500 before and
+      // after the swap, so only the qualifying basis tells the quotes apart.
+      await writeSettings(fixture, { codDepositEnabled: true, codDepositMode: "percentage", codDepositPercent: 25, codDepositAmount: 0, codDepositDefaultProductPolicy: "selected" });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_cup'").run();
+      const app = appWithDb(fixture);
+      const first = await quote(app, [{ ...MUG, quantity: 1 }, { ...CUP, quantity: 1 }]);
+      expect(first.manualCodDeposit).toEqual({ depositMinor: 7500, balanceMinor: 58500 });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_cup'").run();
+      const response = await placeOrder(app, first, "cr_accept_stale_0004", {
+        items: [
+          { productId: "p_mug", variantId: "v_mug", quantity: 1, price: 300 },
+          { productId: "p_cup", variantId: "v_cup", quantity: 1, price: 300 },
+        ],
+      });
       expect(response.status).toBe(409);
       const body = await response.json();
       expect(body).toMatchObject({ error: { code: "storefront_checkout_quote_conflict" } });

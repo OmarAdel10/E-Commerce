@@ -34,7 +34,10 @@ function call(
     providers_ = providers(),
     qualifyingMerchandiseMinor = 100000,
 ) {
-  return resolveManualCodDeposit(settings, quote, currency, cart, providers_, qualifyingMerchandiseMinor);
+  return resolveManualCodDeposit(settings, quote, currency, cart, providers_, {
+    minor: qualifyingMerchandiseMinor,
+    productIds: [],
+  });
 }
 
 describe("resolveManualCodDeposit", () => {
@@ -825,7 +828,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      NaN,
+      { minor: NaN, productIds: [] },
     );
     expect(terms).toBeNull();
     expect(error).toBeInstanceOf(ValidationError);
@@ -839,7 +842,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      Infinity,
+      { minor: Infinity, productIds: [] },
     );
     expect(terms).toBeNull();
     expect(error).toBeInstanceOf(ValidationError);
@@ -853,7 +856,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      -5000,
+      { minor: -5000, productIds: [] },
     );
     expect(terms).toBeNull();
     expect(error).toBeInstanceOf(ValidationError);
@@ -867,7 +870,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      0,
+      { minor: 0, productIds: [] },
     );
     expect(terms).toBeNull();
     expect(error).toBeNull();
@@ -882,7 +885,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      10000,
+      { minor: 10000, productIds: [] },
     );
     expect(error).toBeNull();
     expect(terms).toMatchObject({
@@ -901,7 +904,7 @@ describe("resolveCodDepositQualifyingValue", () => {
       shopCurrency,
       baseCart,
       providers(),
-      50000,
+      { minor: 50000, productIds: [] },
     );
     expect(error).toBeNull();
     expect(terms).toMatchObject({

@@ -410,7 +410,7 @@ app.openapi(taxQuoteRoute, async (c) => {
     codEnabled: paymentMethods.enabledMethods.includes("cod"),
     codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
   });
-  const qualifyingMerchandiseMinor = resolveCodDepositQualifyingMerchandiseWhenApplicable(
+  const qualifyingMerchandise = resolveCodDepositQualifyingMerchandiseWhenApplicable(
     codDepositApplies,
     {
       quoteLines: quote.lines,
@@ -418,7 +418,7 @@ app.openapi(taxQuoteRoute, async (c) => {
       productPolicyById,
       globalDefaultProductPolicy: checkoutSettings.codDepositDefaultProductPolicy,
     },
-  ).minor;
+  );
   const manualDeposit = resolveManualCodDeposit(
     checkoutSettings,
     quote,
@@ -428,7 +428,7 @@ app.openapi(taxQuoteRoute, async (c) => {
       giftCardsApplied,
     },
     paymentProviders,
-    qualifyingMerchandiseMinor,
+    qualifyingMerchandise,
   );
   // Paying later (an invoice) reaches only a signed-in buyer it names: read
   // only when such a method is enabled and the buyer is signed in.

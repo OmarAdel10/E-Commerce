@@ -86,6 +86,74 @@ describe("agent storefront manual COD deposit", () => {
     }
   });
 
+  it("rejects an agent quote after an equal-value product policy swap", async () => {
+    const grantId = "agr_codpolicyswapgrant01";
+    const contextId = "asc_codpolicyswaporder01";
+    // A second physical product at the mug's price, so an equal-value
+    // required/exempt swap keeps the deposit and the balance identical.
+    const fixture = createGiftCardCheckoutFixture(`
+      INSERT INTO products (id, name, slug, price_minor, is_active)
+        VALUES ('p_cup', 'Cup', 'cup', 30000, 1);
+      INSERT INTO product_variants
+        (id, product_id, sku, price_minor, stock, reserved_stock, stock_version, is_default, track_inventory, fulfillment_kind)
+        VALUES ('v_cup', 'p_cup', 'CUP-1', 30000, 200, 0, 0, 1, 1, 'physical');
+    `);
+    try {
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_grants (id, kind, resource, label, preset, risk_ceiling, status, expires_at)
+        VALUES (?, 'pat', 'storefront', 'Checkout tests', 'operator', 'write', 'active', unixepoch() + 3600)
+      `).run(grantId);
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_storefront_contexts (
+          id, grant_id, cart_json, country_code, city_id, zone_id, shipping_method_id, expires_at
+        ) VALUES (?, ?, ?, 'BD', ?, ?, ?, unixepoch() + 3600)
+      `).run(contextId, grantId, JSON.stringify([
+        { variantId: "v_mug", quantity: 1 },
+        { variantId: "v_cup", quantity: 1 },
+      ]), DELIVERY.city, DELIVERY.zone, DELIVERY.shippingMethodId);
+
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_cup'").run();
+      await checkoutDocument.write(fixture.db, {
+        checkoutMode: "guest_cod_only",
+        codDepositEnabled: true,
+        codDepositMode: "fixed",
+        codDepositAmount: 50,
+        codDepositDefaultProductPolicy: "selected",
+      });
+
+      const customerPhone = "+8801712345678";
+      const quote = await quoteAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        customerPhone, cod: true,
+      });
+      // Mug qualifies (30000 minor), cup does not: deposit 5000, balance
+      // 36000 + 30000 - 5000 = 61000.
+      expect(quote.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 61000 });
+
+      // Swap the policies: the qualifying value stays 30000 and the deposit
+      // stays 5000, but the qualifying product set changes, so the reviewed
+      // quote no longer describes the order.
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_mug'").run();
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_cup'").run();
+      await expect(submitAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        expectedRevision: quote.contextRevision,
+        expectedQuoteFingerprint: quote.quoteFingerprint,
+        idempotencyKey: "test-equal-value-policy-swap",
+        customerName: "Checkout Test",
+        customerPhone,
+        customerEmail: null,
+        shippingAddress: DELIVERY.shippingAddress,
+        notes: null,
+        paymentMethod: "cod",
+      }, { requestUrl: "https://example.test/checkout" })).rejects.toMatchObject({
+        code: "agent_storefront_checkout_quote_conflict",
+      });
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("offers no cash and no deposit when the store switched the cash method off", async () => {
     const grantId = "agr_codcashoffgrant00001";
     const contextId = "asc_codcashofforder00001";

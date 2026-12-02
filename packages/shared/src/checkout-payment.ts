@@ -18,6 +18,37 @@ export interface ManualCodDepositTerms extends ManualCodDepositQuote {
   instructions: string | null;
   /** The originally configured deposit amount before capping, for auditability. */
   originalAmountMinor: number;
+  /** The qualifying merchandise the deposit was priced from, in minor units. */
+  qualifyingMerchandiseMinor: number;
+  /** The products that contributed to the qualifying merchandise, in cart order. */
+  qualifyingProductIds: string[];
+}
+
+/**
+ * The authoritative identity of the reviewed deposit terms.
+ *
+ * A quote fingerprint must cover everything the buyer's money depends on: the
+ * deposit collected now, the balance collected on delivery, the percentage the
+ * merchant configured, the instructions, the configured amount before the cap,
+ * the qualifying merchandise the deposit was priced from and the products that
+ * qualified. Without the basis, a policy change that keeps the same amount
+ * (an equal-value required/exempt swap) would let a stale quote through.
+ *
+ * The qualifying product ids are sorted: their cart order is not a
+ * buyer-visible fact, so the same basis always hashes the same way.
+ */
+export function manualCodDepositFingerprintIdentity(
+  terms: ManualCodDepositTerms,
+): readonly (string | number | null | readonly string[])[] {
+  return [
+    terms.depositMinor,
+    terms.balanceMinor,
+    terms.percent,
+    terms.instructions,
+    terms.originalAmountMinor,
+    terms.qualifyingMerchandiseMinor,
+    [...terms.qualifyingProductIds].sort(),
+  ];
 }
 
 /**

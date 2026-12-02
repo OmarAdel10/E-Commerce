@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { manualCodPercentageDepositMinor, isDepositPaymentRequired } from "./checkout-payment";
+import { manualCodPercentageDepositMinor, manualCodDepositFingerprintIdentity, isDepositPaymentRequired } from "./checkout-payment";
 import type { FulfillmentType } from "./fulfilment";
 
 describe("manualCodPercentageDepositMinor", () => {
@@ -63,6 +63,34 @@ describe("manualCodPercentageDepositMinor", () => {
   it("refuses an invalid increment", () => {
     expect(() => manualCodPercentageDepositMinor(10000, 20, Number.NaN)).toThrow(RangeError);
     expect(() => manualCodPercentageDepositMinor(10000, 20, -1)).toThrow(RangeError);
+  });
+});
+
+describe("manualCodDepositFingerprintIdentity", () => {
+  const terms = {
+    depositMinor: 5000,
+    balanceMinor: 25000,
+    percent: null,
+    instructions: "Pay the agent",
+    originalAmountMinor: 50000,
+    qualifyingMerchandiseMinor: 30000,
+    qualifyingProductIds: ["p_b", "p_a"],
+  };
+
+  it("names the deposit split, the configured amount and the qualifying basis", () => {
+    // The identity is what a quote fingerprint hashes: the money the buyer
+    // pays, the money the courier collects, the configured amount before the
+    // cap, the qualifying value and the products that qualified.
+    expect(manualCodDepositFingerprintIdentity(terms)).toEqual([
+      5000, 25000, null, "Pay the agent", 50000, 30000, ["p_a", "p_b"],
+    ]);
+  });
+
+  it("orders the qualifying product ids deterministically", () => {
+    // The cart order of the qualifying products is not a buyer-visible fact:
+    // the identity sorts them so the same basis always hashes the same way.
+    expect(manualCodDepositFingerprintIdentity({ ...terms, qualifyingProductIds: ["p_c", "p_a", "p_b"] })[6])
+      .toEqual(["p_a", "p_b", "p_c"]);
   });
 });
 

@@ -312,12 +312,17 @@ export function resolveManualCodDeposit(
     cart: { allowsCashOnDelivery: boolean; giftCardsApplied: boolean },
     providers: PaymentProviders,
     /**
-     * Qualifying merchandise value (required-products only, after discounts,
-     * excluding shipping), computed server-side from authoritative product data.
-     * Zero (or absent) means no qualifying merchandise: normal COD, no plan.
+     * The qualifying merchandise (required products only, after discounts,
+     * excluding shipping) and the products that contributed to it, computed
+     * server-side from authoritative product data. A zero value means no
+     * qualifying merchandise: normal COD, no plan.
+     *
+     * The basis travels with the terms: the quote fingerprint covers it, so a
+     * reviewed quote cannot be reused after the qualifying basis changed.
      */
-    qualifyingMerchandiseMinor: number,
+    qualifyingMerchandise: CodDepositQualifyingMerchandise,
 ): { terms: ManualCodDepositTerms | null; error: ValidationError | null } {
+    const qualifyingMerchandiseMinor = qualifyingMerchandise.minor;
     if (!settings?.codDepositEnabled) return { terms: null, error: null };
     if (!cart.allowsCashOnDelivery || cart.giftCardsApplied) {
         return { terms: null, error: new ValidationError("Cash on delivery is unavailable for this order.") };
@@ -461,6 +466,8 @@ export function resolveManualCodDeposit(
             percent,
             instructions: settings.codDepositInstructions || null,
             originalAmountMinor: configuredAmountMinor,
+            qualifyingMerchandiseMinor,
+            qualifyingProductIds: [...qualifyingMerchandise.productIds],
         },
         error: null,
     };

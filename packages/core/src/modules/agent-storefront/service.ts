@@ -1031,7 +1031,7 @@ export async function quoteAgentStorefrontCheckout(
     codEnabled: enabledMethods.includes("cod"),
     codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
   });
-  const qualifyingMerchandiseMinor = resolveCodDepositQualifyingMerchandiseWhenApplicable(
+  const qualifyingMerchandise = resolveCodDepositQualifyingMerchandiseWhenApplicable(
     codDepositApplies,
     {
       quoteLines: quote.lines,
@@ -1039,7 +1039,7 @@ export async function quoteAgentStorefrontCheckout(
       productPolicyById,
       globalDefaultProductPolicy: checkoutSettings.codDepositDefaultProductPolicy,
     },
-  ).minor;
+  );
   const manualDeposit = resolveManualCodDeposit(
     checkoutSettings,
     quote,
@@ -1049,7 +1049,7 @@ export async function quoteAgentStorefrontCheckout(
       giftCardsApplied: false,
     },
     paymentProviders,
-    qualifyingMerchandiseMinor,
+    qualifyingMerchandise,
   );
   let payment: { methods: Array<{ methodId: string; name: string }>; changed: boolean } | null = null;
   if (readsPaymentMethods) {

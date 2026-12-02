@@ -189,7 +189,7 @@ describe("combined platform + app discount through COD deposit pipeline", () => 
       shopCurrency,
       baseCart,
       providers(),
-      qualifying,
+      { minor: qualifying, productIds: ["p"] },
     );
     expect(deposit.error).toBeNull();
     expect(deposit.terms!.depositMinor).toBe(5400);
@@ -243,7 +243,7 @@ describe("combined platform + app discount through COD deposit pipeline", () => 
       shopCurrency,
       baseCart,
       providers(),
-      qualifying,
+      { minor: qualifying, productIds: ["p"] },
     );
     expect(deposit.error).toBeNull();
     expect(deposit.terms!.depositMinor).toBe(5400);
@@ -296,7 +296,7 @@ describe("combined platform + app discount through COD deposit pipeline", () => 
       shopCurrency,
       baseCart,
       providers(),
-      qualifying,
+      { minor: qualifying, productIds: ["p"] },
     );
     expect(deposit.error).toBeNull();
     expect(deposit.terms!.depositMinor).toBe(6000);
@@ -346,7 +346,7 @@ describe("combined platform + app discount through COD deposit pipeline", () => 
       shopCurrency,
       baseCart,
       providers(),
-      qualifying,
+      { minor: qualifying, productIds: ["p"] },
     );
     expect(deposit.error).toBeNull();
     expect(deposit.terms!.depositMinor).toBe(6800);

@@ -1110,7 +1110,7 @@ export async function createStorefrontOrder(
         requestCurrency,
         { allowsCashOnDelivery, giftCardsApplied },
         paymentProviders,
-        qualifyingMerchandiseMinor,
+        qualifying,
     );
     const linePropertiesHashes = await storefrontLinePropertiesHashes(cartValidation);
     await appOptions.verifyReviewedQuote?.({
