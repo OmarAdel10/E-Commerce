@@ -28,4 +28,4 @@ export * from "./payment-terms";
 export * from "./store-copy";
 
 export * from "./attributes";
-export { resolveManualCodDeposit, resolveCodDepositQualifyingValue, resolveCodDepositQualifyingMerchandise, resolveCodDepositQualifyingMerchandiseMinor, resolveCodDepositQualifyingMerchandiseWhenApplicable, resolveProductDepositPolicy, manualCodDepositApplies } from "./manual-cod-deposit";
+export { resolveManualCodDeposit, resolveCodDepositQualifyingMerchandiseWhenApplicable, manualCodDepositApplies } from "./manual-cod-deposit";
