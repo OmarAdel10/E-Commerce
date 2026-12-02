@@ -229,7 +229,7 @@ function ProductsPage() {
             ariaLabel={t("filterCategory")}
           />
           </FilterControl>
-          <FilterControl label={t("codDepositPolicy")}>
+          <FilterControl label={t("codDepositPolicyFilterLabel")}>
           <SearchableSelect
             value={codDepositFilter}
             clearable
