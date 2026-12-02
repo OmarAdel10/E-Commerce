@@ -224,27 +224,38 @@ round re-ran the suite at this head against an isolated, migrated state
 directory (`pnpm dev:setup --state …` on a disposable directory, provisioned by
 the bootstrap script above).
 
+The last re-run at this head used the warm stack and the tracked bootstrap
+script (`pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`, which
+reported the market `egypt`, the currency `EGP`, cash on delivery enabled and
+the `Standard` 60 EGP rate for Egypt, and exited 0).
+
 | Scenario | Result |
 |---|---|
 | B1 — creates a product with a deposit policy through the admin UI | PASS |
-| B2 — edits only the deposit policy, saves, reloads and verifies persistence | FAIL — timed out waiting for the policy radio; the admin product page did not render inside the 120 s the suite allows |
-| B3 — filters products by deposit policy through the UI | FAIL — timed out |
-| B4 — bulk-edits deposit policies and verifies persistence | FAIL — the product row did not render |
-| B5 — adds the product through the storefront UI and verifies the cart total | FAIL — the storefront page answered 503 |
-| B6 — places the order through the browser and verifies the persisted plan | FAIL — the storefront fell back to the default currency (৳300 instead of E£360) |
+| B2 — edits only the deposit policy, saves, reloads and verifies persistence | PASS |
+| B3 — filters products by deposit policy through the UI | PASS |
+| B4 — bulk-edits deposit policies and verifies persistence | PASS |
+| B5 — adds the product through the storefront UI and verifies the cart total | PASS |
+| B6 — places the order through the browser and verifies the persisted plan | BLOCKED — the cart's submit button stayed disabled, because the cart shell had rendered with an empty gateway list after the storefront's own API calls gave up |
 
-The cause is the machine, not the branch: the host had about 6 GB of free
-memory with the swap area full, and under the suite's own load the local API
-answered in 20–90 s (a burst of `GET /api/v1/setup` requests queued behind
-each other). The storefront proxy gives up after 8 s
-(`apps/storefront/src/lib/api/transport.ts`), so the storefront scenarios
-rendered the fallback page. The store itself was proven Egyptian in the same
-run: `GET /api/v1/checkout/config` answered with currency `EGP`, a `cod`
-gateway serving `EG` and charging `EGP`, and the storefront home page showed
-`E£`. The deposit behaviour these scenarios cover is proved by the API
-integration suites above, so the browser evidence at this head is incomplete;
-a browser CI job and a machine with free memory stay follow-up work (GitHub
-issue #8).
+The cause is the machine, not the branch: the host runs the whole local stack
+(a workerd API, a Vite dashboard, an Astro storefront and a Chromium session)
+on a swap area that is nearly full, and under the suite's own request burst
+the local API answered in 5–19 s, workerd reported dropped connections
+("Network connection lost", "recovered on attempt 2 after a dropped
+connection to the UserWorker"), and the storefront proxy gave up after 8 s
+(`apps/storefront/src/lib/api/transport.ts`) on `cart-validation`,
+`tax-quote` and `storefront/layout`. The checkout shell therefore rendered
+without its gateways, which disables the cart button (`checkoutUnavailable` in
+`apps/storefront/src/pages/cart.astro`). The store itself was proven Egyptian
+in the same run: `GET /api/v1/checkout/config` answered with currency `EGP`,
+market `egypt`, a `cod` gateway serving `EG` and charging `EGP`, and the
+storefront home page showed `E£`; B1 to B5 drove the real admin and storefront
+flows against it. An earlier run on the same head, with a colder stack, failed
+B2 to B6 for the same reason. The deposit behaviour B6 covers is proved by the
+API integration suites above, so the browser evidence at this head is one
+scenario short of complete; a browser CI job and a machine with free memory
+stay follow-up work (GitHub issue #8).
 
 ### Review-round coverage additions
 
