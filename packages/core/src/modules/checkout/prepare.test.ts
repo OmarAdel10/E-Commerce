@@ -638,7 +638,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
         // they are covered by the core integration suite:
         // modules/checkout/manual-cod-gift-card.integration.test.ts
 
-        it("does not create deposit plan when order is in foreign currency (codDepositEnabled disabled)", async () => {
+        it("does not create deposit plan for a foreign-currency order paid online (codDepositEnabled disabled)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: false, // Disable COD deposit to avoid currency authority error
                 codDepositMode: "fixed",
@@ -659,7 +659,9 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const delivery = createMockDeliveryPreflight();
 
-            const input = createMockOrderInput();
+            // Cash in Bangladesh settles in BDT, so a USD-priced order cannot
+            // be paid on delivery: an online method is the only way through.
+            const input = createMockOrderInput({ paymentMethod: "stripe" });
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
@@ -667,7 +669,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             expect(result.commitPayload.codDeposit).toBeUndefined();
         });
 
-        it("refuses deposit when order is in foreign currency (codDepositEnabled true)", async () => {
+        it("refuses cash on delivery for a foreign-currency order (codDepositEnabled true)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
@@ -692,7 +694,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
 
             await expect(
                 createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
-            ).rejects.toThrow("Cash on delivery is unavailable for this order: the manual deposit is priced in the store currency.");
+            ).rejects.toThrow("Cash on delivery collects BDT in BD, so this order priced in USD cannot be paid on delivery.");
         });
     });
 

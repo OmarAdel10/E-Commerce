@@ -7,7 +7,8 @@
 
 import { describe, expect, it } from "vitest";
 import { createSqliteD1Database } from "@scalius/database/testing/sqlite-d1";
-import { selectStorefrontCartProductRows, resolveStorefrontCartValidationFromRows, presentStorefrontCartValidation } from "./cart-validation";
+import { selectStorefrontCartProductRows, resolveStorefrontCartValidationFromRows, presentStorefrontCartValidation, resolveCartPaymentMethods } from "./cart-validation";
+import { BUILT_IN_PAYMENT_PROVIDERS } from "../payments";
 import type { StorefrontCartProductRow } from "./cart-validation";
 
 describe("cart-validation.ts — codDepositPolicy pass-through", () => {
@@ -208,5 +209,29 @@ describe("cart-validation.ts — presented cart never leaks product rows", () =>
         const presented = presentStorefrontCartValidation(result, 2) as Record<string, unknown>;
         expect(presented.productRows).toBeUndefined();
         expect("productRows" in presented).toBe(false);
+    });
+});
+
+describe("cart-validation.ts — cash on delivery settles in the market currency", () => {
+    const allowsCashOnDelivery = { allowsCashOnDelivery: true };
+
+    it("offers cash on delivery for a Bangladeshi delivery priced in BDT", () => {
+        expect(resolveCartPaymentMethods(["cod"], allowsCashOnDelivery, "BD", BUILT_IN_PAYMENT_PROVIDERS, "BDT")).toEqual(["cod"]);
+    });
+
+    it("offers cash on delivery for an Egyptian delivery priced in EGP", () => {
+        expect(resolveCartPaymentMethods(["cod"], allowsCashOnDelivery, "EG", BUILT_IN_PAYMENT_PROVIDERS, "EGP")).toEqual(["cod"]);
+    });
+
+    it("withholds cash on delivery from an Egyptian delivery priced in BDT", () => {
+        expect(resolveCartPaymentMethods(["cod"], allowsCashOnDelivery, "EG", BUILT_IN_PAYMENT_PROVIDERS, "BDT")).toEqual([]);
+    });
+
+    it("withholds cash on delivery from a Bangladeshi delivery priced in EGP", () => {
+        expect(resolveCartPaymentMethods(["cod"], allowsCashOnDelivery, "BD", BUILT_IN_PAYMENT_PROVIDERS, "EGP")).toEqual([]);
+    });
+
+    it("keeps online payment methods for a delivery priced in another currency", () => {
+        expect(resolveCartPaymentMethods(["stripe"], allowsCashOnDelivery, "EG", BUILT_IN_PAYMENT_PROVIDERS, "BDT")).toEqual(["stripe"]);
     });
 });

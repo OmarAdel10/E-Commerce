@@ -286,4 +286,67 @@ describe("agent storefront manual COD deposit", () => {
       fixture.close();
     }
   });
+
+  it("offers no cash on delivery for an Egyptian delivery priced in BDT", async () => {
+    const grantId = "agr_codcurrencygrant0001";
+    const contextId = "asc_codcurrencyorder0001";
+    const fixture = createGiftCardCheckoutFixture(`
+      INSERT INTO markets (id, handle, name, status, is_backup, price_mode)
+        VALUES ('mkt_eg', 'egypt', 'Egypt', 'active', 0, 'fixed');
+      INSERT INTO market_countries (country_code, market_id) VALUES ('EG', 'mkt_eg');
+      INSERT INTO market_presences (id, market_id, kind, value, locale)
+        VALUES ('mkp_eg', 'mkt_eg', 'subfolder', 'en-eg', 'en');
+      INSERT INTO places (id, name, country_code, level, parent_id, external_ids, metadata, is_active)
+        VALUES ('city_eg_cairo', 'Cairo', 'EG', 1, NULL, '{}', '{}', 1),
+               ('zone_eg_cairo', 'Cairo Governorate', 'EG', 2, 'city_eg_cairo', '{}', '{}', 1);
+      INSERT INTO delivery_zones (id, name) VALUES ('dz_eg', 'Egypt');
+      INSERT INTO delivery_zone_regions (country_code, zone_id) VALUES ('EG', 'dz_eg');
+      INSERT INTO shipping_methods (id, name, fee_minor, kind, zone_id)
+        VALUES ('m_ship_eg', 'Standard', 10000, 'delivery', 'dz_eg');
+    `);
+    try {
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_grants (id, kind, resource, label, preset, risk_ceiling, status, expires_at)
+          VALUES (?, 'pat', 'storefront', 'Checkout tests', 'operator', 'write', 'active', unixepoch() + 3600)
+      `).run(grantId);
+      fixture.sqlite.prepare(`
+        INSERT INTO agent_storefront_contexts (
+          id, grant_id, cart_json, country_code, city_id, zone_id, shipping_method_id, expires_at
+        ) VALUES (?, ?, ?, 'EG', ?, ?, ?, unixepoch() + 3600)
+      `).run(contextId, grantId, JSON.stringify([{ variantId: "v_mug", quantity: 1 }]),
+        "city_eg_cairo", "zone_eg_cairo", "m_ship_eg");
+      await checkoutDocument.write(fixture.db, {
+        checkoutMode: "guest_cod_only",
+        codDepositEnabled: true,
+        codDepositAmount: 100,
+      });
+
+      const customerPhone = "+201234567890";
+      const quote = await quoteAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        customerPhone, cod: true,
+      });
+      // Cash is collected in Egypt, in EGP: an order priced in BDT cannot be
+      // settled in cash there, so no cash and no deposit are offered.
+      expect(quote.paymentMethods).not.toContain("cod");
+      expect(quote.manualCodDeposit).toBeNull();
+
+      await expect(submitAgentStorefrontCheckout(fixture.db, grantId, contextId, {
+        expectedRevision: quote.contextRevision,
+        expectedQuoteFingerprint: quote.quoteFingerprint,
+        idempotencyKey: "test-eg-bdt-cod",
+        customerName: "Checkout Test",
+        customerPhone,
+        customerEmail: null,
+        shippingAddress: "Flat 4, Nile Tower, Cairo",
+        notes: null,
+        paymentMethod: "cod",
+      }, { requestUrl: "https://example.test/checkout" })).rejects.toMatchObject({
+        status: 400,
+        code: "validation_error",
+      });
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
 });

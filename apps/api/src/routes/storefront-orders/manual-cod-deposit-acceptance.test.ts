@@ -365,7 +365,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.manualCodDeposit).not.toBeNull();
     });
 
-    it("Egypt (EG) offers COD and a manual deposit with a valid EG destination", async () => {
+    it("Egypt (EG) priced in BDT: cash on delivery is not offered, cash settles in EGP", async () => {
       await writeSettings(fixture, { codDepositEnabled: true, codDepositMode: "fixed", codDepositAmount: 50, codDepositDefaultProductPolicy: "selected" });
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const app = appWithDb(fixture);
@@ -376,10 +376,46 @@ describe("product-level manual COD deposit acceptance", () => {
         shippingMethodId: "m_ship_eg",
         customerPhone: "+201234567890",
       });
-      expect(q.allowedPaymentMethods).toContain("cod");
-      expect(q.manualCodDeposit).not.toBeNull();
-      // 30000 mug + 10000 EG shipping = 40000 total; fixed 50 deposit
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 35000 });
+      // The order is priced in the store currency (BDT) while the cash is
+      // collected in Egypt: the built-in cash on delivery settles in EGP.
+      expect(q.currencyCode).toBe("BDT");
+      expect(q.allowedPaymentMethods).not.toContain("cod");
+      expect(q.manualCodDeposit).toBeNull();
+    });
+
+    it("an Egyptian delivery priced in BDT refuses a cash order at commit", async () => {
+      await writeSettings(fixture, { codDepositEnabled: true, codDepositMode: "fixed", codDepositAmount: 50, codDepositDefaultProductPolicy: "selected" });
+      fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
+      const app = appWithDb(fixture);
+      const q = await quote(app, [{ ...MUG, quantity: 1 }], {
+        shippingCountryCode: "EG",
+        city: "city_eg_cairo",
+        zone: "zone_eg_cairo",
+        shippingMethodId: "m_ship_eg",
+        customerPhone: "+201234567890",
+      });
+      expect(q.allowedPaymentMethods).not.toContain("cod");
+      const response = await post(app, "/", {
+        shippingCountryCode: "EG",
+        shippingLocality: "Cairo",
+        shippingMethodId: "m_ship_eg",
+        customerName: "Egypt Cash Buyer",
+        customerPhone: "+201234567890",
+        customerEmail: null,
+        notes: null,
+        shippingAddress: "Flat 4, Nile Tower, Cairo",
+        shippingCharge: 100,
+        checkoutRequestId: "cr_eg_bdt_cod_00000001",
+        expectedQuoteFingerprint: q.quoteFingerprint,
+        paymentMethod: "cod",
+        items: [{ productId: "p_mug", variantId: "v_mug", quantity: 1, price: 300 }],
+      });
+      const responseText = await response.text();
+      expect(response.status, responseText).toBe(400);
+      const body = JSON.parse(responseText) as { error: { code: string; message: string } };
+      expect(body.error.code, responseText).toBe("validation_error");
+      expect(body.error.message, responseText).toContain("EGP");
+      expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
     });
 
     it("non-COD country (US) with a valid destination: COD not offered, quote still succeeds", async () => {

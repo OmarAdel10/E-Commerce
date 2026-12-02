@@ -35,7 +35,7 @@ import {
 import { isGiftCardTenderBlocked } from "@scalius/shared/gift-card-tender";
 import { isPaymentTermsDays } from "@scalius/shared/payment-terms";
 import { PAYMENT_TERMS_UNAVAILABLE_MESSAGE } from "./payment-terms";
-import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, gatewayAmountLimits, type PaymentProviders } from "../payments";
+import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, codSettlementCurrencyIssue, gatewayAmountLimits, type PaymentProviders } from "../payments";
 import { assertDiscountCodesApplied } from "../promotions";
 import { checkoutPurchaseOptions, PAYMENT_METHOD_UNAVAILABLE_REASON, type CheckoutAppFunctions } from "./app-functions";
 import { createAppLinePricer } from "./app-line-prices";
@@ -1059,6 +1059,13 @@ export async function createStorefrontOrder(
         throw new ValidationError("Choose how to pay for this order.");
     }
     if (giftCardHandles.length > 0) assertCashOnDeliveryFits(paymentMethod);
+    // Cash is collected by hand, in the currency of the market where it is
+    // handed over (BDT in Bangladesh, EGP in Egypt): an order priced in
+    // another currency cannot be settled in cash there.
+    if (paymentMethod === PaymentMethod.COD) {
+        const settlementIssue = codSettlementCurrencyIssue(paymentCountry, taxQuote.currencyCode);
+        if (settlementIssue) throw new ValidationError(settlementIssue, { reason: PAYMENT_METHOD_UNAVAILABLE_REASON });
+    }
     // A deferred method (an invoice) charges nothing now: the order commits
     // unpaid with its terms, takes no advance deposit, and is refused unless
     // the API found this buyer eligible (the snapshot carries the terms).

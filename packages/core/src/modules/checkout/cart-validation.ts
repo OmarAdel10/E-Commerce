@@ -36,7 +36,7 @@ import {
   variantOptionLabelSql,
 } from "../products";
 import { hasFulfiller } from "../fulfilment";
-import { BUILT_IN_PAYMENT_PROVIDERS, type PaymentProviders } from "../payments";
+import { BUILT_IN_PAYMENT_PROVIDERS, COD_PAYMENT_METHOD, codSettlementCurrencyIssue, type PaymentProviders } from "../payments";
 import { giftCardLineRecipientIssue } from "../gift-cards";
 import { digitalDeliverableSql, digitalUnusedKeysSql } from "../digital";
 import { shippingWeightGrams, type ShippingLine } from "../delivery/browser";
@@ -1263,9 +1263,12 @@ export function paymentCountryIsStore(
  * cash on delivery unless every line is handed over in person
  * (`allowsCashOnDelivery`), and without a method that doesn't serve the
  * order's payment country (`paymentCountryOf`: cash on delivery serves
- * Bangladesh; MARKETS-DESIGN step 3b). A deferred method (net terms, an
- * app's invoice) is offered only when `deferredOffered` names it: the
- * signed-in buyer's eligibility (payment-terms.ts); never to a guest.
+ * Bangladesh and Egypt; MARKETS-DESIGN step 3b) or that cannot settle the
+ * order's currency in cash (the cash is collected in the country's
+ * settlement currency: BDT in Bangladesh, EGP in Egypt). A deferred method
+ * (net terms, an app's invoice) is offered only when `deferredOffered`
+ * names it: the signed-in buyer's eligibility (payment-terms.ts); never to
+ * a guest.
  */
 export function resolveCartPaymentMethods(
     enabledMethods: readonly string[],
@@ -1275,8 +1278,10 @@ export function resolveCartPaymentMethods(
     providers: Pick<PaymentProviders, "countryIssue" | "currencyIssue" | "isDeferred"> = BUILT_IN_PAYMENT_PROVIDERS,
     /**
      * The order's currency (its market's, MARKETS-DESIGN step 6): a gateway
-     * that cannot charge it is not offered (`chargeCurrencies`). Absent: no
-     * currency filter (the shop currency, which settings already checked).
+     * that cannot charge it is not offered (`chargeCurrencies`), and cash on
+     * delivery is not offered when the order is not priced in the currency
+     * the cash is collected in. Absent: no currency filter (the shop
+     * currency, which settings already checked).
      */
     currencyCode: string | null = null,
     /** The deferred methods this buyer may be offered (eligible or app-gated); absent: none. */
@@ -1284,9 +1289,10 @@ export function resolveCartPaymentMethods(
 ): string[] {
     return enabledMethods.filter((method) =>
         (!providers.isDeferred(method) || deferredOffered.has(method))
-        && (method !== "cod" || summary.allowsCashOnDelivery)
+        && (method !== COD_PAYMENT_METHOD || summary.allowsCashOnDelivery)
         && providers.countryIssue(method, paymentCountryCode) === null
-        && (currencyCode === null || providers.currencyIssue(method, currencyCode) === null));
+        && (currencyCode === null || providers.currencyIssue(method, currencyCode) === null)
+        && (method !== COD_PAYMENT_METHOD || codSettlementCurrencyIssue(paymentCountryCode, currencyCode) === null));
 }
 
 /** A cart line as delivery pricing reads it (a validated item, or a narrower test or agent cart's line). */
