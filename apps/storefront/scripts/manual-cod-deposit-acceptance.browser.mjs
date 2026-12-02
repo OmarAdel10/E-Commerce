@@ -540,10 +540,10 @@ void describe("manual COD deposit — genuine browser acceptance (live stack)", 
       await filtersButton.click();
 
       // Drive the actual codDepositPolicy filter control now that the panel is open.
-      const filterTrigger = page.getByLabel("Deposit policy");
+      const filterTrigger = page.getByLabel("Product deposit policy");
       await filterTrigger.waitFor({ state: "visible", timeout: 60000 });
       await filterTrigger.click();
-      await page.getByRole("option", { name: "Required" }).click();
+      await page.getByRole("option", { name: "Always require deposit" }).click();
 
       // Confirm the filter was applied (URL updates with codDepositPolicy=required).
       await page.waitForURL((url) => url.searchParams.get("codDepositPolicy") === "required", { timeout: 30000 });
