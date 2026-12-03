@@ -64,6 +64,34 @@ describe("manualCodPercentageDepositMinor", () => {
     expect(() => manualCodPercentageDepositMinor(10000, 20, Number.NaN)).toThrow(RangeError);
     expect(() => manualCodPercentageDepositMinor(10000, 20, -1)).toThrow(RangeError);
   });
+
+  it("refuses a fractional qualifying value", () => {
+    // Minor units are whole currency units: a fraction cannot be collected.
+    expect(() => manualCodPercentageDepositMinor(10000.5, 20, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(0.5, 20, incrementMinor)).toThrow(RangeError);
+  });
+
+  it("refuses a fractional currency increment", () => {
+    // The pricing increment is whole minor units too.
+    expect(() => manualCodPercentageDepositMinor(10000, 20, 100.5)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(10000, 20, 0.5)).toThrow(RangeError);
+  });
+
+  it("refuses an unsafe integer qualifying value", () => {
+    // Beyond MAX_SAFE_INTEGER the arithmetic loses minor units.
+    expect(() => manualCodPercentageDepositMinor(Number.MAX_SAFE_INTEGER + 1, 20, incrementMinor)).toThrow(RangeError);
+  });
+
+  it("refuses an unsafe integer currency increment", () => {
+    expect(() => manualCodPercentageDepositMinor(10000, 20, Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+  });
+
+  it("refuses a deposit that overflows the safe integer range", () => {
+    // A qualifying value at the safe limit rounded up to a coarser increment
+    // leaves the safe range: the deposit is refused instead of wrapped.
+    expect(() => manualCodPercentageDepositMinor(Number.MAX_SAFE_INTEGER, 100, incrementMinor)).toThrow(RangeError);
+    expect(() => manualCodPercentageDepositMinor(Number.MAX_SAFE_INTEGER, 100, 2)).toThrow(RangeError);
+  });
 });
 
 describe("manualCodDepositFingerprintIdentity", () => {

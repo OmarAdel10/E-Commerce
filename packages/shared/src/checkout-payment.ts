@@ -59,28 +59,37 @@ export function manualCodDepositFingerprintIdentity(
  * up to the pricing increment and always leaves a positive balance for the
  * courier to collect.
  *
- * Supported input domain: a finite, non-negative qualifying value, a
- * percentage between 0 and 100, and a finite, non-negative increment (an
- * increment of 0 means no rounding beyond minor units). Anything else is
- * invalid financial input and fails closed with a `RangeError`.
+ * Supported input domain: a whole amount of minor units for the qualifying
+ * value (a safe integer), a percentage between 0 and 100, and a whole amount
+ * of minor units for the increment (a safe integer; an increment of 0 means no
+ * rounding beyond minor units). Anything else is invalid financial input and
+ * fails closed with a `RangeError`.
  *
  * No qualifying merchandise is not a share of anything: it returns 0, which
  * the deposit decision reads as an ordinary cash-on-delivery order.
  */
 export function manualCodPercentageDepositMinor(qualifyingMinor: number, percent: number, incrementMinor: number): number {
-  if (!Number.isFinite(qualifyingMinor) || qualifyingMinor < 0) {
-    throw new RangeError("The qualifying merchandise value must be finite and non-negative.");
+  if (!Number.isSafeInteger(qualifyingMinor) || qualifyingMinor < 0) {
+    throw new RangeError("The qualifying merchandise value must be a safe, non-negative integer amount of minor units.");
   }
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new RangeError("The deposit percentage must be a number between 0 and 100.");
   }
-  if (!Number.isFinite(incrementMinor) || incrementMinor < 0) {
-    throw new RangeError("The currency increment must be a finite non-negative number.");
+  if (!Number.isSafeInteger(incrementMinor) || incrementMinor < 0) {
+    throw new RangeError("The currency increment must be a safe, non-negative integer amount of minor units.");
   }
   // Nothing to take a share of: the deposit is zero, never a negative amount.
   if (qualifyingMinor === 0) return 0;
   const step = Math.max(1, incrementMinor);
-  const rounded = Math.ceil(qualifyingMinor * percent / 100 / step) * step;
+  // The share keeps the exact percentage arithmetic while the product stays
+  // inside the safe integer range, and falls back to the scaled share when the
+  // product would overflow it.
+  const product = qualifyingMinor * percent;
+  const share = Number.isSafeInteger(product) ? product / 100 : (qualifyingMinor * (percent / 100));
+  const rounded = Math.ceil(share / step) * step;
+  if (!Number.isSafeInteger(rounded)) {
+    throw new RangeError("The deposit amount is too large to be represented in minor units.");
+  }
   return rounded >= qualifyingMinor ? rounded - step : rounded;
 }
 
