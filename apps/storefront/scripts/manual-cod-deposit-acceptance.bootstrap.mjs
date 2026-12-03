@@ -22,19 +22,31 @@
  *
  * Credentials come from the environment and are never hardcoded:
  *   LOCAL_ADMIN_EMAIL, LOCAL_ADMIN_PASSWORD
+ *
+ * The script mutates store settings, so it refuses to run unless the target
+ * proves to be an isolated local acceptance store (see
+ * manual-cod-deposit-acceptance.bootstrap-safety.mjs):
+ *   SCALIUS_EGYPT_ACCEPTANCE=1     explicit opt-in, required
+ *   SCALIUS_WRANGLER_STATE=<dir>   the isolated local wrangler state directory
  * Optional overrides: SCALIUS_API_URL (default http://127.0.0.1:8787),
  * SCALIUS_ADMIN_URL (default http://localhost:4323, the browser origin).
+ * Both URLs must stay local, and the store must be empty.
  */
 
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL;
-const ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD;
-assert.ok(ADMIN_EMAIL, "LOCAL_ADMIN_EMAIL must be set to the local admin email");
-assert.ok(ADMIN_PASSWORD, "LOCAL_ADMIN_PASSWORD must be set to the local admin password");
+import {
+  assertEmptyAcceptanceStore,
+  assertIsolatedAcceptanceEnvironment,
+  repositoryRootFrom,
+} from "./manual-cod-deposit-acceptance.bootstrap-safety.mjs";
 
-const API = process.env.SCALIUS_API_URL ?? "http://127.0.0.1:8787";
-const ADMIN_ORIGIN = process.env.SCALIUS_ADMIN_URL ?? "http://localhost:4323";
+let ADMIN_EMAIL = null;
+let ADMIN_PASSWORD = null;
+let API = "http://127.0.0.1:8787";
+let ADMIN_ORIGIN = "http://localhost:4323";
 
 const MARKET_HANDLE = "egypt";
 const MARKET_NAME = "Egypt";
@@ -334,9 +346,38 @@ async function verifyPrerequisites() {
   console.log(`Run the suite with: pnpm test:browser:manual-cod-deposit-acceptance`);
 }
 
-adminCookies = await signInAdmin();
-await ensureEgyptianMarket();
-await ensureStoreCurrency();
-await ensureCashOnDelivery();
-await ensureStandardDelivery();
-await verifyPrerequisites();
+/** The acceptance store must be empty: the script rewrites store settings. */
+async function assertTargetStoreIsEmpty() {
+  const products = await adminJson("/api/v1/admin/products");
+  const orders = await adminJson("/api/v1/admin/orders");
+  assertEmptyAcceptanceStore({
+    products: products.products ?? [],
+    orders: orders.orders ?? [],
+  });
+}
+
+async function main() {
+  const environment = assertIsolatedAcceptanceEnvironment({
+    env: process.env,
+    repoRoot: repositoryRootFrom(import.meta.url),
+  });
+  API = environment.apiUrl;
+  ADMIN_ORIGIN = environment.adminUrl;
+
+  ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL;
+  ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD;
+  assert.ok(ADMIN_EMAIL, "LOCAL_ADMIN_EMAIL must be set to the local admin email");
+  assert.ok(ADMIN_PASSWORD, "LOCAL_ADMIN_PASSWORD must be set to the local admin password");
+
+  adminCookies = await signInAdmin();
+  await assertTargetStoreIsEmpty();
+  await ensureEgyptianMarket();
+  await ensureStoreCurrency();
+  await ensureCashOnDelivery();
+  await ensureStandardDelivery();
+  await verifyPrerequisites();
+}
+
+const invokedDirectly = process.argv[1]
+  && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) await main();
