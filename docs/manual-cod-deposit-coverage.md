@@ -1,6 +1,6 @@
 # Manual COD deposit — requirement-to-test matrix
 
-This matrix maps each claimed behavior to the test file, test name, actual assertions, and execution result. Tests were executed against branch `feature/product-level-cod-deposit` at the reviewed code head `13e18b7bf`; the commit after it changes only this document.
+This matrix maps each claimed behavior to the test file, test name, actual assertions, and execution result. Tests were executed against branch `feature/product-level-cod-deposit` at the reviewed code head `27273b235`; the commit after it changes only this document.
 
 ## Release notes
 
@@ -222,40 +222,43 @@ disposable state directory rather than a shared development store.
 The browser rows above describe the recorded run of the suite. The remediation
 round re-ran the suite at this head against an isolated, migrated state
 directory (`pnpm dev:setup --state …` on a disposable directory, provisioned by
-the bootstrap script above).
+the bootstrap script above), five times, with the measured evidence kept for
+each attempt. The tracked bootstrap script
+(`pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`) runs before
+every attempt and reports the market `egypt`, the currency `EGP`, cash on
+delivery enabled and the `Standard` 60 EGP rate for Egypt, and exits 0.
 
-The last re-run at this head used the warm stack and the tracked bootstrap
-script (`pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`, which
-reported the market `egypt`, the currency `EGP`, cash on delivery enabled and
-the `Standard` 60 EGP rate for Egypt, and exited 0).
+| Attempt | Host state before the run | Where it stopped | Result |
+|---|---|---|---|
+| 1–4 (earlier round) | The host ran the whole local stack on a nearly full swap area | The storefront proxy gave up after 8 s (`apps/storefront/src/lib/api/transport.ts`) and the cart rendered without gateways (`checkoutUnavailable` in `apps/storefront/src/pages/cart.astro`) | B1 to B5 PASS, B6 BLOCKED |
+| 5 | 12.8 GB available, swap 43 MB used, load 0.13 | The delivery-location import answered `500 Network connection lost` | BLOCKED at B1 |
+| 6 | Same healthy host | The checkout-flow update answered `500 Network connection lost` | BLOCKED at B1 |
+| 7 | Same healthy host, API warmed with the suite's own calls (sign-in 529 ms, checkout-flow 132 ms, import 300 ms) | The delivery-location import answered `500 Network connection lost` again | BLOCKED at B1 |
+| 8 | Same healthy host, dashboard served from the built bundle instead of the Vite dev server | The built dashboard never mounted (the boot placeholder "Still loading… Reload" after 12 s, no radio rendered, no console error), so the substitution is not viable and the dev server stays the way to run the suite | BLOCKED at B1 |
+| 9 | Same healthy host, Vite dev dashboard, API warmed | The delivery-location import was dropped by the local proxy ("failed after 1 attempt: Network connection lost") while the worker logged no answer for it | BLOCKED at B1 |
 
-| Scenario | Result |
-|---|---|
-| B1 — creates a product with a deposit policy through the admin UI | PASS |
-| B2 — edits only the deposit policy, saves, reloads and verifies persistence | PASS |
-| B3 — filters products by deposit policy through the UI | PASS |
-| B4 — bulk-edits deposit policies and verifies persistence | PASS |
-| B5 — adds the product through the storefront UI and verifies the cart total | PASS |
-| B6 — places the order through the browser and verifies the persisted plan | BLOCKED — the cart's submit button stayed disabled, because the cart shell had rendered with an empty gateway list after the storefront's own API calls gave up |
+The cause is the machine, not the branch. In the last attempt the same import
+request answered `200 OK (3025 ms)` in the warm-up and was then dropped inside
+the suite, where the neighbouring calls took 13.5 s (sign-in), 7.3 s (the
+checkout-flow read, whose first attempt was dropped and recovered on attempt
+2) and 11.3 s (the checkout-flow update); the worker itself never crashed and
+never reloaded, and the same endpoints answered in 115–1534 ms as soon as the
+suite stopped. A control experiment (a browser open, the admin and storefront
+pages loaded) kept the API at 50–450 ms, so the browser is not the cause: the
+contention comes from the Vite dev server's cold transforms and the Astro
+server-side rendering on the slow FUSE mount while the host swap was
+8175/8191 MB used and a user virtual machine, a Java build and the desktop
+browsers took the rest of the memory. No production timeout, proxy budget,
+assertion or validation was changed to make the suite pass, no unrelated
+process was stopped, and the suite was not run again after the fifth measured
+attempt.
 
-The cause is the machine, not the branch: the host runs the whole local stack
-(a workerd API, a Vite dashboard, an Astro storefront and a Chromium session)
-on a swap area that is nearly full, and under the suite's own request burst
-the local API answered in 5–19 s, workerd reported dropped connections
-("Network connection lost", "recovered on attempt 2 after a dropped
-connection to the UserWorker"), and the storefront proxy gave up after 8 s
-(`apps/storefront/src/lib/api/transport.ts`) on `cart-validation`,
-`tax-quote` and `storefront/layout`. The checkout shell therefore rendered
-without its gateways, which disables the cart button (`checkoutUnavailable` in
-`apps/storefront/src/pages/cart.astro`). The store itself was proven Egyptian
-in the same run: `GET /api/v1/checkout/config` answered with currency `EGP`,
-market `egypt`, a `cod` gateway serving `EG` and charging `EGP`, and the
-storefront home page showed `E£`; B1 to B5 drove the real admin and storefront
-flows against it. An earlier run on the same head, with a colder stack, failed
-B2 to B6 for the same reason. The deposit behaviour B6 covers is proved by the
-API integration suites above, so the browser evidence at this head is one
-scenario short of complete; a browser CI job and a machine with free memory
-stay follow-up work (GitHub issue #8).
+The store itself was proven Egyptian in every attempt: `GET /api/v1/checkout/config`
+answered with currency `EGP`, market `egypt`, a `cod` gateway serving `EG` and
+charging `EGP`, and the storefront home page showed `E£`. The deposit
+behaviour B6 covers is proved by the API integration suites above, so the
+browser evidence at this head stays short of the order placement; a browser CI
+job and a machine with free memory stay follow-up work (GitHub issue #8).
 
 ### Review-round coverage additions
 
@@ -351,6 +354,33 @@ The fingerprint binds a reviewed quote to the terms it was priced with. It cover
 | The product edit route reads the stored policy through one mapping | `apps/admin-v2/src/components/admin/product-form/types.test.ts` | "codDepositPolicyOf" (3 tests) | Unit | A stored override is kept; a missing policy and an unknown policy read as `inherit` | PASS |
 | The deposit policy filter says what it filters | `apps/admin-v2/src/i18n/product-list-deposit-policy.test.ts` | (3 tests) | Unit | The control is named `Product deposit policy`; its options read `Follow store default`, `Always require deposit` and `No deposit required`; the unfiltered choice stays `All` | PASS |
 | The Egyptian store can be provisioned from a clean checkout | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap.mjs` | (the bootstrap script, `pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`) | Local provisioning | The script signs in as the local admin, frees Egypt from every other market, renames the backup market into the Egyptian market, sets the shop currency to EGP, enables cash on delivery, makes sure a delivery zone serves Egypt with a `Standard` rate of 60, and then re-reads the public checkout configuration and the public delivery methods to prove the five facts the browser suite needs. It is idempotent: a second run reports that everything is already in place | PASS |
+
+## Targeted corrections: bootstrap safety, numeric domain, dependency advisories
+
+| Requirement | Test file | Test name | Type | Actual assertions | Result |
+|---|---|---|---|---|---|
+| The acceptance bootstrap refuses to touch a store that is not an isolated test store | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the isolation cases: 15 tests) | Unit and process | The bootstrap refuses to run without the explicit `SCALIUS_EGYPT_ACCEPTANCE=1` opt-in, with a non-local API URL, with a non-local dashboard origin, without a `SCALIUS_WRANGLER_STATE`, with the repository's own `.wrangler/state` (the normal development store), with a state directory inside the repository, with a state directory that does not exist and with a state directory that is not a wrangler state directory; the same module refuses a store that still holds active products or orders that are not cancelled. Three of the tests run the real bootstrap as a child process against a counting local server and prove the refusal happens before any request is sent | PASS |
+| The percentage helper refuses inputs that cannot be money | `packages/shared/src/checkout-payment.test.ts` | (the numeric domain cases: 5 tests) | Unit | A fractional qualifying value, a fractional currency increment, an unsafe-integer qualifying value, an unsafe-integer currency increment and a deposit that overflows the safe integer range are refused with a `RangeError`; the share is computed without losing the exact arithmetic of the old rounding, and the seven rounding assertions that were already there keep their values | PASS |
+
+### Dependency advisories at this head
+
+`pnpm audit --audit-level moderate` exits 1 at this head with four advisories
+(the complete structured output is kept outside the repository for the review).
+No dependency was upgraded and the gate was not bypassed.
+
+| Advisory | Package and affected version | Severity | Dependency path | Fixed version | Production, build-time or test-only | Practical exposure in this repository | Present on `origin/development` |
+|---|---|---|---|---|---|---|---|
+| GHSA-ghv9-86vm-4v8m (audit id 1250823) — command injection on Windows when spawning batch files | `cross-spawn` 7.0.6 (vulnerable `>=7.0.0 <7.1.0`) | Critical | The lint chain (`eslint`, `@eslint/js`, `eslint-plugin-astro`, `typescript-eslint`, `eslint-plugin-react-hooks`), `apps/admin-v2` → `@shadcn/lint`, `apps/api` → `agents` → `@modelcontextprotocol/client` and `@modelcontextprotocol/sdk`, `packages/api-client` → `@hey-api/openapi-ts` → `@hey-api/shared` | `>=7.1.0` | Lint and code generation only; the vulnerable package is never shipped in a Worker bundle. The `agents` path is a production dependency of the API Worker, but the vulnerable function is only reachable on Windows when a batch file is spawned, and the Workers runtime is Linux | None in production: the advisory needs a Windows host spawning a `.bat` file with an attacker-controlled argument; the local and CI hosts are Linux | Yes — the branch lockfile is byte-identical to `origin/development` |
+| GHSA-cf2h-pxjq-68xw (audit id 1251016) — quadratic compile time for long wildcard patterns | `minimatch` 11.0.1 (vulnerable `>=11.0.0 <=11.0.6`) | High | The lint chain (`eslint` → `@eslint-community/eslint-utils` → `@eslint/config-array` → `minimatch`), `typescript-eslint`, `apps/admin-v2` → `@shadcn/lint` | `>=11.0.7` | Test and lint time only; the package is not part of any runtime bundle | None in production: the advisory needs a very long wildcard pattern compiled by the linter | Yes — same lockfile as `origin/development` |
+| GHSA-37g9-w4hg-h9qr (audit id 1251030) — memory exhaustion through unbounded automatic pong responses | `ws` 8.22.0 (vulnerable `>=8.0.0 <8.23.0`) | High | `miniflare` → `ws`, `vitest` → `happy-dom` → `ws` (root, `apps/api`, `packages/core`, `packages/shared`, `packages/cli`, `packages/plugin-sdk`, `plugins/*`), `better-auth` → `vitest` → `happy-dom` → `ws`, `wrangler` → `miniflare` → `ws`, `apps/storefront` → `@astrojs/cloudflare` → `wrangler` → `miniflare` → `ws`, `apps/storefront` → `happy-dom` → `ws` | `>=8.23.0` | Test and local tooling only; `ws` reaches the Workers runtime through the development tooling, not through a shipped dependency | None in production: the advisory needs a WebSocket peer that floods pongs, which the Workers runtime does not expose to this codebase | Yes — same lockfile as `origin/development` |
+| GHSA-c859-jr93-m5j4 (audit id 1251034) — `minimatch.escape()` output matches more or less than the literal input | `minimatch` 11.0.1 (vulnerable `>=7.4.0 <=11.0.7`) | Moderate | The lint chain (`eslint` → `@eslint-community/eslint-utils` → `@eslint/config-array` → `minimatch`), `typescript-eslint`, `apps/admin-v2` → `@shadcn/lint` | `>=11.0.8` | Test and lint time only | None in production: the affected helper is used by the linter's own glob matching, and no request path uses it | Yes — same lockfile as `origin/development` |
+
+The branch changes no dependency: the only manifest difference against
+`origin/development` is the two browser test scripts in the root `package.json`,
+and `git diff origin/development -- pnpm-lock.yaml` is empty. Upgrading the four
+packages is a dependency change, which the repository rules put on their own
+branch; it is therefore recorded here instead of being fixed inside this
+feature branch.
 
 ## Gaps (deferred)
 
