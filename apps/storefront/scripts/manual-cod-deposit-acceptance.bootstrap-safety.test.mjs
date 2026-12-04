@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -13,10 +13,18 @@ import {
   assertEmptyAcceptanceStore,
   assertIsolatedAcceptanceEnvironment,
 } from "./manual-cod-deposit-acceptance.bootstrap-safety.mjs";
+import {
+  assertAcceptanceApiStateBinding,
+  canonicalPath,
+  isPathInside,
+  selectBindingAncestor,
+} from "./manual-cod-deposit-acceptance.state-binding.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDirectory, "../../..");
 const bootstrapScript = join(scriptDirectory, "manual-cod-deposit-acceptance.bootstrap.mjs");
+const safetyScript = join(scriptDirectory, "manual-cod-deposit-acceptance.bootstrap-safety.mjs");
+const stateBindingScript = join(scriptDirectory, "manual-cod-deposit-acceptance.state-binding.mjs");
 
 const temporaryDirectories = [];
 
@@ -24,6 +32,12 @@ function makeStateDirectory({ withWranglerState = true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "scalius-egypt-state-"));
   temporaryDirectories.push(directory);
   if (withWranglerState) mkdirSync(join(directory, "v3"));
+  return directory;
+}
+
+function makeTemporaryDirectory(prefix) {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  temporaryDirectories.push(directory);
   return directory;
 }
 
@@ -112,6 +126,27 @@ describe("assertIsolatedAcceptanceEnvironment", () => {
     })).toThrow(/wrangler state directory/i);
   });
 
+  it("refuses a state directory whose name only looks like the repository parent", () => {
+    const stateDir = join(repoRoot, "..acceptance-state");
+    expect(() => assertIsolatedAcceptanceEnvironment({
+      env: {
+        [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
+        [ACCEPTANCE_STATE_VARIABLE]: stateDir,
+      },
+      repoRoot,
+    })).toThrow(/outside the repository/i);
+  });
+
+  it("refuses the repository root itself as a state directory", () => {
+    expect(() => assertIsolatedAcceptanceEnvironment({
+      env: {
+        [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
+        [ACCEPTANCE_STATE_VARIABLE]: repoRoot,
+      },
+      repoRoot,
+    })).toThrow(/outside the repository/i);
+  });
+
   it("accepts an isolated local state directory", () => {
     const stateDir = makeStateDirectory();
     const environment = assertIsolatedAcceptanceEnvironment({
@@ -124,6 +159,81 @@ describe("assertIsolatedAcceptanceEnvironment", () => {
     expect(environment.apiUrl).toBe("http://127.0.0.1:8787");
     expect(environment.adminUrl).toBe("http://localhost:4323");
     expect(environment.stateDir).toContain("scalius-egypt-state-");
+  });
+});
+
+describe("state directory containment", () => {
+  function makeContainmentFixture() {
+    const root = makeTemporaryDirectory("scalius-containment-");
+    const parent = join(root, "parent");
+    const child = join(parent, "child");
+    const nested = join(child, "nested");
+    const sibling = join(root, "sibling");
+    const outside = join(root, "outside");
+    const prefixed = join(parent, "..acceptance-state");
+    mkdirSync(nested, { recursive: true });
+    mkdirSync(sibling, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    mkdirSync(prefixed, { recursive: true });
+    symlinkSync(outside, join(parent, "escape-link"));
+    symlinkSync(child, join(root, "inside-link"));
+    return { root, parent, child, nested, sibling, outside, prefixed };
+  }
+
+  it("treats a child directory as inside its parent", () => {
+    const { parent, child } = makeContainmentFixture();
+    expect(isPathInside(parent, child)).toBe(true);
+  });
+
+  it("treats a sibling directory as outside its parent", () => {
+    const { parent, sibling } = makeContainmentFixture();
+    expect(isPathInside(parent, sibling)).toBe(false);
+  });
+
+  it("treats a name that starts with .. as inside its parent", () => {
+    const { parent, prefixed } = makeContainmentFixture();
+    expect(isPathInside(parent, prefixed)).toBe(true);
+  });
+
+  it("resolves a path that walks through .. before deciding", () => {
+    const { parent, child } = makeContainmentFixture();
+    expect(isPathInside(parent, join(child, "..", "nested"))).toBe(true);
+  });
+
+  it("treats an absolute path inside the parent as inside", () => {
+    const { parent, nested } = makeContainmentFixture();
+    expect(isPathInside(parent, nested)).toBe(true);
+  });
+
+  it("treats an absolute path outside the parent as outside", () => {
+    const { parent, outside } = makeContainmentFixture();
+    expect(isPathInside(parent, outside)).toBe(false);
+  });
+
+  it("follows a symlink that points out of the parent", () => {
+    const { parent } = makeContainmentFixture();
+    expect(isPathInside(parent, join(parent, "escape-link"))).toBe(false);
+  });
+
+  it("follows a symlink that points into the parent", () => {
+    const { root } = makeContainmentFixture();
+    expect(isPathInside(root, join(root, "inside-link"))).toBe(true);
+  });
+
+  it("treats . and .. as the directory itself", () => {
+    const { parent, child } = makeContainmentFixture();
+    expect(isPathInside(parent, join(child, "."))).toBe(true);
+    expect(isPathInside(parent, join(child, ".."))).toBe(true);
+  });
+
+  it("treats the parent itself as inside", () => {
+    const { parent } = makeContainmentFixture();
+    expect(isPathInside(parent, parent)).toBe(true);
+  });
+
+  it("does not treat a name that merely starts with the parent name as inside", () => {
+    const { parent } = makeContainmentFixture();
+    expect(isPathInside(parent, `${parent}-sibling`)).toBe(false);
   });
 });
 
@@ -150,9 +260,9 @@ describe("assertEmptyAcceptanceStore", () => {
   });
 });
 
-function runBootstrap(env) {
+function runBootstrap(env, script = bootstrapScript) {
   return new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, [bootstrapScript], {
+    const child = spawn(process.execPath, [script], {
       cwd: repoRoot,
       env: { PATH: process.env.PATH, ...env },
       stdio: ["ignore", "pipe", "pipe"],
@@ -165,50 +275,52 @@ function runBootstrap(env) {
   });
 }
 
+async function startCountingServer() {
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push({ method: request.method, url: request.url });
+    response.writeHead(500).end();
+  });
+  await new Promise((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+  return {
+    requests,
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolvePromise) => server.close(resolvePromise)),
+  };
+}
+
 describe("the bootstrap refuses unsafe configuration before it touches the store", () => {
   it("never signs in or calls the API without the explicit opt-in", async () => {
-    let requests = 0;
-    const server = createServer((request, response) => {
-      requests += 1;
-      response.writeHead(500).end();
-    });
-    await new Promise((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
-    const port = server.address().port;
+    const server = await startCountingServer();
     try {
       const result = await runBootstrap({
         LOCAL_ADMIN_EMAIL: "admin@local.scalius.test",
         LOCAL_ADMIN_PASSWORD: "ScaliusLocal123!",
-        SCALIUS_API_URL: `http://127.0.0.1:${port}`,
+        SCALIUS_API_URL: server.url,
         [ACCEPTANCE_STATE_VARIABLE]: makeStateDirectory(),
       });
       expect(result.code).not.toBe(0);
       expect(result.stderr).toContain(ACCEPTANCE_OPT_IN_VARIABLE);
-      expect(requests).toBe(0);
+      expect(server.requests).toEqual([]);
     } finally {
-      await new Promise((resolvePromise) => server.close(resolvePromise));
+      await server.close();
     }
   });
 
   it("never signs in or calls the API without an isolated state directory", async () => {
-    let requests = 0;
-    const server = createServer((request, response) => {
-      requests += 1;
-      response.writeHead(500).end();
-    });
-    await new Promise((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
-    const port = server.address().port;
+    const server = await startCountingServer();
     try {
       const result = await runBootstrap({
         LOCAL_ADMIN_EMAIL: "admin@local.scalius.test",
         LOCAL_ADMIN_PASSWORD: "ScaliusLocal123!",
-        SCALIUS_API_URL: `http://127.0.0.1:${port}`,
+        SCALIUS_API_URL: server.url,
         [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
       });
       expect(result.code).not.toBe(0);
       expect(result.stderr).toContain(ACCEPTANCE_STATE_VARIABLE);
-      expect(requests).toBe(0);
+      expect(server.requests).toEqual([]);
     } finally {
-      await new Promise((resolvePromise) => server.close(resolvePromise));
+      await server.close();
     }
   });
 
@@ -222,5 +334,262 @@ describe("the bootstrap refuses unsafe configuration before it touches the store
     });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/non-local/i);
+  });
+
+  it("never signs in or calls a loopback alias that is not an accepted local host", async () => {
+    const server = await startCountingServer();
+    try {
+      const result = await runBootstrap({
+        LOCAL_ADMIN_EMAIL: "admin@local.scalius.test",
+        LOCAL_ADMIN_PASSWORD: "ScaliusLocal123!",
+        SCALIUS_API_URL: server.url.replace("127.0.0.1", "[::ffff:127.0.0.1]"),
+        [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
+        [ACCEPTANCE_STATE_VARIABLE]: makeStateDirectory(),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toMatch(/non-local/i);
+      expect(server.requests).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("never signs in or calls the API when the running API is not bound to the claimed state directory", async () => {
+    const server = await startCountingServer();
+    try {
+      const result = await runBootstrap({
+        LOCAL_ADMIN_EMAIL: "admin@local.scalius.test",
+        LOCAL_ADMIN_PASSWORD: "ScaliusLocal123!",
+        SCALIUS_API_URL: server.url,
+        [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
+        [ACCEPTANCE_STATE_VARIABLE]: makeStateDirectory(),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toMatch(/wrangler/i);
+      expect(server.requests).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+function findWranglerBinary() {
+  const candidates = [
+    join(repoRoot, "apps", "api", "node_modules", ".bin", "wrangler"),
+    join(repoRoot, "node_modules", ".bin", "wrangler"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(`wrangler binary not found (looked in ${candidates.join(", ")})`);
+}
+
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+  const { port } = server.address();
+  await new Promise((resolvePromise) => server.close(resolvePromise));
+  return port;
+}
+
+/** A real wrangler development stack, bound to the state directory it is given. */
+function startWranglerStack({ stateDir, port }) {
+  const root = makeTemporaryDirectory("scalius-acceptance-stack-");
+  writeFileSync(
+    join(root, "worker.js"),
+    'export default { async fetch() { return new Response("ok"); } };\n',
+  );
+  writeFileSync(
+    join(root, "wrangler.jsonc"),
+    `${JSON.stringify({
+      name: "scalius-acceptance-proof",
+      main: "worker.js",
+      compatibility_date: "2026-01-01",
+      d1_databases: [
+        { binding: "DB", database_name: "acceptance-proof", database_id: "00000000-0000-0000-0000-000000000000" },
+      ],
+    }, null, 2)}\n`,
+  );
+
+  const child = spawn(
+    findWranglerBinary(),
+    ["dev", "--local", "--persist-to", stateDir, "--port", String(port), "--name", "acceptance-proof"],
+    {
+      cwd: root,
+      detached: true,
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "true", NO_UPDATE_NOTIFIER: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  child.stdout.on("data", (chunk) => { output += chunk.toString(); });
+  child.stderr.on("data", (chunk) => { output += chunk.toString(); });
+
+  const ready = new Promise((resolvePromise, rejectPromise) => {
+    const timer = setInterval(() => {
+      if (/Ready on/.test(output)) {
+        clearInterval(timer);
+        resolvePromise();
+        return;
+      }
+      if (child.exitCode !== null) {
+        clearInterval(timer);
+        rejectPromise(new Error(`wrangler dev exited early (${child.exitCode}):\n${output}`));
+      }
+    }, 200);
+    setTimeout(() => {
+      clearInterval(timer);
+      rejectPromise(new Error(`wrangler dev did not become ready:\n${output}`));
+    }, 90000);
+  });
+
+  return {
+    ready,
+    stop: async () => {
+      if (child.exitCode === null) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          // the stack is already gone
+        }
+      }
+      await new Promise((resolvePromise) => {
+        if (child.exitCode !== null) {
+          resolvePromise();
+          return;
+        }
+        child.once("close", resolvePromise);
+        setTimeout(resolvePromise, 5000);
+      });
+    },
+  };
+}
+
+describe("the API state directory binding proof", () => {
+  it("accepts a local API that is bound to the claimed isolated state directory", async () => {
+    const stateDir = makeStateDirectory();
+    const port = await freePort();
+    const stack = startWranglerStack({ stateDir, port });
+    try {
+      await stack.ready;
+      const binding = assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir,
+      });
+      expect(binding.stateDir).toBe(canonicalPath(stateDir));
+      expect(binding.apiPort).toBe(port);
+    } finally {
+      await stack.stop();
+    }
+  }, 150000);
+
+  it("refuses when the running API is bound to a different state directory", async () => {
+    const claimedStateDir = makeStateDirectory();
+    const otherStateDir = makeStateDirectory();
+    const port = await freePort();
+    const stack = startWranglerStack({ stateDir: otherStateDir, port });
+    try {
+      await stack.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir: claimedStateDir,
+      })).toThrow(/bound to/i);
+    } finally {
+      await stack.stop();
+    }
+  }, 150000);
+
+  it("refuses an environment that claims a state directory the running API does not use", async () => {
+    const claimedStateDir = makeStateDirectory();
+    const otherStateDir = makeStateDirectory();
+    const port = await freePort();
+    const stack = startWranglerStack({ stateDir: otherStateDir, port });
+    try {
+      await stack.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir: claimedStateDir,
+      })).toThrow(new RegExp(canonicalPath(claimedStateDir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    } finally {
+      await stack.stop();
+    }
+  }, 150000);
+
+  it("refuses when no local API listens on the configured port", () => {
+    expect(() => assertAcceptanceApiStateBinding({
+      apiUrl: "http://127.0.0.1:1",
+      stateDir: makeStateDirectory(),
+    })).toThrow(/no local API is listening/i);
+  });
+
+  it("refuses a local API that is not a wrangler development process", async () => {
+    const server = await startCountingServer();
+    try {
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: server.url,
+        stateDir: makeStateDirectory(),
+      })).toThrow(/wrangler/i);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses an ambiguous port answered by more than one wrangler stack", () => {
+    expect(() => selectBindingAncestor([
+      { pid: 101, persistTo: "/tmp/one" },
+      { pid: 202, persistTo: "/tmp/two" },
+    ])).toThrow(/ambiguous/i);
+    expect(selectBindingAncestor([
+      { pid: 101, persistTo: "/tmp/one" },
+      { pid: 101, persistTo: "/tmp/one" },
+    ])).toEqual({ pid: 101, persistTo: "/tmp/one" });
+  });
+});
+
+describe("the isolation gate cannot be bypassed", () => {
+  function copyBootstrapTree() {
+    const proofRoot = makeTemporaryDirectory("scalius-acceptance-proof-");
+    const scriptsDirectory = join(proofRoot, "apps", "storefront", "scripts");
+    mkdirSync(scriptsDirectory, { recursive: true });
+    mkdirSync(join(proofRoot, "scripts"), { recursive: true });
+    copyFileSync(bootstrapScript, join(scriptsDirectory, "manual-cod-deposit-acceptance.bootstrap.mjs"));
+    copyFileSync(safetyScript, join(scriptsDirectory, "manual-cod-deposit-acceptance.bootstrap-safety.mjs"));
+    copyFileSync(stateBindingScript, join(scriptsDirectory, "manual-cod-deposit-acceptance.state-binding.mjs"));
+    copyFileSync(join(repoRoot, "scripts", "dev-local-utils.mjs"), join(proofRoot, "scripts", "dev-local-utils.mjs"));
+    return {
+      proofRoot,
+      script: join(scriptsDirectory, "manual-cod-deposit-acceptance.bootstrap.mjs"),
+    };
+  }
+
+  it("stops before the first request and leaks requests once the gate is removed", async () => {
+    const { script } = copyBootstrapTree();
+    const server = await startCountingServer();
+    const env = {
+      LOCAL_ADMIN_EMAIL: "admin@local.scalius.test",
+      LOCAL_ADMIN_PASSWORD: "ScaliusLocal123!",
+      SCALIUS_API_URL: server.url,
+      [ACCEPTANCE_OPT_IN_VARIABLE]: "1",
+      [ACCEPTANCE_STATE_VARIABLE]: makeStateDirectory(),
+    };
+    try {
+      const guarded = await runBootstrap(env, script);
+      expect(guarded.code).not.toBe(0);
+      expect(server.requests).toEqual([]);
+
+      const source = readFileSync(script, "utf8");
+      const mutated = source.replace(
+        /const environment = assertAcceptanceEnvironmentReady\(\{[^}]*\}\);/,
+        'const environment = { apiUrl: process.env.SCALIUS_API_URL ?? "http://127.0.0.1:8787", adminUrl: process.env.SCALIUS_ADMIN_URL ?? "http://localhost:4323", stateDir: process.env.SCALIUS_WRANGLER_STATE ?? "" };',
+      );
+      expect(mutated).not.toBe(source);
+      writeFileSync(script, mutated);
+
+      const bypassed = await runBootstrap(env, script);
+      expect(bypassed.code).not.toBe(0);
+      expect(server.requests.length).toBeGreaterThan(0);
+    } finally {
+      await server.close();
+    }
   });
 });

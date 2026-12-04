@@ -38,8 +38,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  assertAcceptanceEnvironmentReady,
   assertEmptyAcceptanceStore,
-  assertIsolatedAcceptanceEnvironment,
   repositoryRootFrom,
 } from "./manual-cod-deposit-acceptance.bootstrap-safety.mjs";
 
@@ -357,7 +357,7 @@ async function assertTargetStoreIsEmpty() {
 }
 
 async function main() {
-  const environment = assertIsolatedAcceptanceEnvironment({
+  const environment = assertAcceptanceEnvironmentReady({
     env: process.env,
     repoRoot: repositoryRootFrom(import.meta.url),
   });

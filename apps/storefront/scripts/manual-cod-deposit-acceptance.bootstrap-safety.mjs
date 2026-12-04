@@ -20,11 +20,17 @@
  * helpers (scripts/dev-local-utils.mjs) instead of re-implementing them.
  */
 
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { assertLocalUrl, resolveLocalStatePath } from "../../../scripts/dev-local-utils.mjs";
+
+import {
+  assertAcceptanceApiStateBinding,
+  canonicalPath,
+  isPathInside,
+} from "./manual-cod-deposit-acceptance.state-binding.mjs";
 
 export const ACCEPTANCE_OPT_IN_VARIABLE = "SCALIUS_EGYPT_ACCEPTANCE";
 export const ACCEPTANCE_STATE_VARIABLE = "SCALIUS_WRANGLER_STATE";
@@ -34,16 +40,15 @@ export function repositoryRootFrom(importMetaUrl) {
   return resolve(fileURLToPath(new URL(".", importMetaUrl)), "../../..");
 }
 
-function isInside(parent, child) {
-  const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
 /**
  * Prove the target is an isolated local acceptance environment.
  *
  * Throws with an actionable message when any rule is not met; returns the
  * resolved API URL, dashboard origin and isolated state directory otherwise.
+ *
+ * The rules only describe the environment: they say nothing about the process
+ * that actually answers on the API port. Use assertAcceptanceEnvironmentReady
+ * to also prove that binding.
  */
 export function assertIsolatedAcceptanceEnvironment({ env, repoRoot }) {
   if (env[ACCEPTANCE_OPT_IN_VARIABLE] !== "1") {
@@ -67,19 +72,20 @@ export function assertIsolatedAcceptanceEnvironment({ env, repoRoot }) {
     );
   }
   const stateDir = resolveLocalStatePath(repoRoot, configuredState);
+  const canonicalRepoRoot = canonicalPath(repoRoot);
   if (resolve(stateDir) === resolve(repoRoot, ".wrangler", "state")) {
     throw new Error(
       "Refusing to run: the normal development store (.wrangler/state) is not an isolated acceptance store.",
     );
   }
-  if (isInside(repoRoot, stateDir)) {
+  if (isPathInside(canonicalRepoRoot, stateDir)) {
     throw new Error(`Refusing to run: the isolated state directory must live outside the repository: ${stateDir}`);
   }
   if (!existsSync(stateDir) || !statSync(stateDir).isDirectory()) {
     throw new Error(`Refusing to run: the isolated state directory does not exist: ${stateDir}`);
   }
-  const realState = realpathSync(stateDir);
-  if (isInside(realpathSync(repoRoot), realState)) {
+  const realState = canonicalPath(stateDir);
+  if (isPathInside(canonicalRepoRoot, realState)) {
     throw new Error(`Refusing to run: the isolated state directory resolves inside the repository: ${realState}`);
   }
   if (!existsSync(resolve(realState, "v3"))) {
@@ -90,6 +96,25 @@ export function assertIsolatedAcceptanceEnvironment({ env, repoRoot }) {
   }
 
   return { apiUrl, adminUrl, stateDir: realState };
+}
+
+/**
+ * The gate the bootstrap runs before it reads a credential or sends a request:
+ * the environment must describe an isolated acceptance store and the running
+ * local API must be proven to be bound to that very state directory.
+ *
+ * The environment variable alone is never enough: it only repeats what the
+ * operator typed, while a normal development stack keeps serving the
+ * repository's own .wrangler/state. The binding is therefore proven against
+ * the running process, without sending a single request.
+ */
+export function assertAcceptanceEnvironmentReady({ env, repoRoot }) {
+  const environment = assertIsolatedAcceptanceEnvironment({ env, repoRoot });
+  const binding = assertAcceptanceApiStateBinding({
+    apiUrl: environment.apiUrl,
+    stateDir: environment.stateDir,
+  });
+  return { ...environment, binding };
 }
 
 function isLocalUrl(value) {
