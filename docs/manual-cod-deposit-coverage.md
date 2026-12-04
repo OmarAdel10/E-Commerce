@@ -188,6 +188,19 @@ delivery methods and prints the five facts the suite needs, so a clean
 checkout can run the suite without a hand-made store. A dedicated browser CI
 job stays follow-up work (GitHub issue #8).
 
+The bootstrap refuses to run against a store it cannot prove is isolated. It
+needs the explicit `SCALIUS_EGYPT_ACCEPTANCE=1` opt-in, a local API and
+dashboard URL, and a `SCALIUS_WRANGLER_STATE` that names a wrangler state
+directory outside the repository; the repository's own `.wrangler/state` is
+refused. The named directory is not taken on trust: the bootstrap proves that
+the process answering on the API port is a wrangler development process whose
+`--persist-to` is that very directory and that holds state files open inside
+it. Start the stack against the same directory first (`pnpm dev --state
+/tmp/scalius-egypt-state`) and pass the same path to the bootstrap
+(`SCALIUS_EGYPT_ACCEPTANCE=1 SCALIUS_WRANGLER_STATE=/tmp/scalius-egypt-state
+pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`); a normal
+development stack is refused.
+
 After the scenarios the suite restores the checkout settings it changed,
 deletes the categories it created, trashes the products it made and cancels
 the order it placed (an order is never deleted, it is the store's audit
@@ -359,8 +372,21 @@ The fingerprint binds a reviewed quote to the terms it was priced with. It cover
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
-| The acceptance bootstrap refuses to touch a store that is not an isolated test store | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the isolation cases: 15 tests) | Unit and process | The bootstrap refuses to run without the explicit `SCALIUS_EGYPT_ACCEPTANCE=1` opt-in, with a non-local API URL, with a non-local dashboard origin, without a `SCALIUS_WRANGLER_STATE`, with the repository's own `.wrangler/state` (the normal development store), with a state directory inside the repository, with a state directory that does not exist and with a state directory that is not a wrangler state directory; the same module refuses a store that still holds active products or orders that are not cancelled. Three of the tests run the real bootstrap as a child process against a counting local server and prove the refusal happens before any request is sent | PASS |
+| The acceptance bootstrap refuses to touch a store that is not an isolated test store | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the isolation cases: 19 tests) | Unit and process | The bootstrap refuses to run without the explicit `SCALIUS_EGYPT_ACCEPTANCE=1` opt-in, with a non-local API URL, with a non-local dashboard origin, without a `SCALIUS_WRANGLER_STATE`, with the repository's own `.wrangler/state` (the normal development store), with a state directory inside the repository, with a state directory whose name only looks like the repository parent (`..acceptance-state`), with the repository root itself, with a state directory that does not exist and with a state directory that is not a wrangler state directory; the same module refuses a store that still holds active products or orders that are not cancelled. Five of the tests run the real bootstrap as a child process against a counting local server and prove the refusal happens before any request is sent | PASS |
 | The percentage helper refuses inputs that cannot be money | `packages/shared/src/checkout-payment.test.ts` | (the numeric domain cases: 5 tests) | Unit | A fractional qualifying value, a fractional currency increment, an unsafe-integer qualifying value, an unsafe-integer currency increment and a deposit that overflows the safe integer range are refused with a `RangeError`; the share is computed without losing the exact arithmetic of the old rounding, and the seven rounding assertions that were already there keep their values | PASS |
+
+### Stage A: the acceptance target is proven, not claimed
+
+| Requirement | Test file | Test name | Type | Actual assertions | Result |
+|---|---|---|---|---|---|
+| The bootstrap proves the running local API is bound to the claimed isolated state directory before it reads a credential or sends a request | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the binding cases of `manual-cod-deposit-acceptance.state-binding.mjs`: 6 tests) | Process (a real `wrangler dev` stack) | The proof reads the operating system, not the environment: the process that listens on the API port must be a wrangler development process, its `--persist-to` argument (resolved against the process working directory, the way wrangler itself resolves it) must canonicalize to the claimed directory, and that wrangler process tree must hold state files open inside the claimed directory. A stack bound to another directory is refused with the bound path in the message, a claim the running API does not use is refused with the claimed path in the message, a port nobody answers is refused, a local server that is not wrangler is refused, and a port answered by two wrangler stacks is refused as ambiguous. All three real stacks run `wrangler dev --local --persist-to <isolated directory>` on a free port | PASS |
+| The state directory containment is separator aware and follows symlinks | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the containment cases: 11 tests) | Unit | A child is inside its parent and a sibling is outside; a directory named `..acceptance-state` is inside its parent (the old `relative()` check called it outside); a path that walks through `..` is resolved before the decision; absolute paths inside and outside are judged correctly; a symlink that points out of the parent is outside and a symlink that points into it is inside; `.` and `..` name the directory itself; the parent itself is inside; a sibling whose name merely starts with the parent name is outside | PASS |
+| The isolation gate cannot be bypassed | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the mutation case: 1 test) | Process | A copy of the bootstrap whose `assertAcceptanceEnvironmentReady` call is replaced by a stub signs in (`POST /api/auth/sign-in/email`) before the gate refuses; the unmutated copy sends no request at all | PASS |
+
+The proof was also run against a real local stack: with the API listening on
+port 8787 and bound to an isolated directory outside the repository the proof
+accepted that directory, and the same API was refused when the claim was the
+repository's own `.wrangler/state` or any other directory.
 
 ### Dependency advisories at this head
 
