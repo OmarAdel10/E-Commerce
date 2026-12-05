@@ -22,13 +22,20 @@
  *      only a command line that claims it.
  *
  * Identity rule for step 1: a process only counts as wrangler when it runs
- * node and one of its arguments is, after every symlink is resolved, an entry
- * script of the wrangler package that is installed in this workspace. The
- * entry scripts are derived from that package' own manifest (its main field
- * and its bin entries) and are resolved through node's own resolver, so the
- * proof follows the pnpm store layout instead of a hardcoded path. A command
- * line that merely mentions "wrangler" - a script of the same name somewhere
- * else, a copied file, a fake server - proves nothing and is refused.
+ * node and the script node executes is, after every symlink is resolved, an
+ * entry script of the wrangler package that is installed in this workspace.
+ * The script is read from the command line the way node reads it, because
+ * node accepts options before the script path - the wrangler child process
+ * for example is started as "node --no-warnings wrangler-dist/cli.js dev" -
+ * and an argument that merely carries the path of an entry script proves
+ * nothing. The entry scripts are derived from that package' own manifest (its
+ * main field and its bin entries) and are resolved through node's own
+ * resolver, so the proof follows the pnpm store layout instead of a hardcoded
+ * path. A command line that merely mentions "wrangler" - a script of the same
+ * name somewhere else, a copied file, a fake server - proves nothing and is
+ * refused. When the script entry point cannot be established - an unknown
+ * node option, a command line that only evaluates code - the proof refuses
+ * instead of guessing.
  *
  * The listening process is usually the workerd child of the wrangler process,
  * so the ancestors of the listener are searched for the wrangler process
@@ -192,6 +199,73 @@ function isInstalledWranglerScript(argument) {
   return wranglerEntryScripts().includes(canonicalPath(argument));
 }
 
+/**
+ * Node options that take their value as the next argument. When node is
+ * started with one of them, the script path follows the value. The list holds
+ * the options node accepts in that form; every other option is either a flag
+ * or carries its value with an equals sign.
+ */
+const NODE_OPTIONS_WITH_SEPARATE_VALUE = new Set([
+  "--conditions",
+  "--diagnostic-dir",
+  "--env-file",
+  "--env-file-if-exists",
+  "--experimental-loader",
+  "--heapsnapshot-near-heap-limit",
+  "--icu-data-dir",
+  "--import",
+  "--input-type",
+  "--inspect-port",
+  "--loader",
+  "--openssl-config",
+  "--require",
+  "--test-name-pattern",
+  "--test-reporter",
+  "--test-shard",
+  "--test-timeout",
+  "--title",
+  "--trace-event-categories",
+  "--watch-path",
+  "-r",
+]);
+
+/** Node options that run code instead of a script file. */
+const NODE_OPTIONS_WITHOUT_SCRIPT = new Set(["--eval", "-e", "--print", "-p"]);
+
+/**
+ * The script node executes and the arguments that follow it.
+ *
+ * Node accepts options before the script path, so the script is not always the
+ * first argument. The options are matched against the ones node documents: a
+ * negation such as --no-warnings stands alone, an option that carries its
+ * value with an equals sign keeps the value attached, and an option that
+ * takes a separate value consumes the next argument. An option that is not
+ * known leaves the script entry point unknowable, and the proof then refuses
+ * instead of guessing.
+ */
+export function nodeScriptEntryPoint(arguments_) {
+  if (!Array.isArray(arguments_) || arguments_.length < 2) return null;
+  for (let index = 1; index < arguments_.length; index += 1) {
+    const argument = arguments_[index];
+    if (argument === "--") {
+      const script = arguments_[index + 1];
+      return script ? { script, args: arguments_.slice(index + 2) } : null;
+    }
+    if (!argument.startsWith("-")) {
+      return { script: argument, args: arguments_.slice(index + 1) };
+    }
+    if (argument.includes("=")) continue;
+    if (NODE_OPTIONS_WITHOUT_SCRIPT.has(argument)) return null;
+    if (NODE_OPTIONS_WITH_SEPARATE_VALUE.has(argument)) {
+      index += 1;
+      continue;
+    }
+    if (argument.startsWith("--no-")) continue;
+    return null;
+  }
+  return null;
+}
+
 function readProcessWorkingDirectory(pid) {
   try {
     const link = readlinkSync(`/proc/${pid}/cwd`);
@@ -251,19 +325,21 @@ function descendantPids(rootPid, table) {
  * Whether the process really is the installed wrangler command line interface.
  *
  * A command line that merely mentions wrangler proves nothing: the process
- * must run node and must name an entry script of the installed wrangler
- * package, with every symlink resolved.
+ * must run node, and the script node executes must be an entry script of the
+ * installed wrangler package, with every symlink resolved. An argument that
+ * happens to carry such a path - the value of a --config option, for
+ * instance - is not the script and proves nothing.
  */
-function isWranglerDevProcess(pid, arguments_) {
-  if (!arguments_.includes("dev")) return false;
+function isWranglerDevProcess(pid, entry) {
+  if (!entry.args.includes("dev")) return false;
   if (!isNodeProcess(pid)) return false;
-  return arguments_.some((argument) => isInstalledWranglerScript(argument));
+  return isInstalledWranglerScript(entry.script);
 }
 
-function readPersistToArgument(arguments_) {
-  for (let index = 0; index < arguments_.length; index += 1) {
-    const argument = arguments_[index];
-    if (argument === "--persist-to") return arguments_[index + 1] ?? null;
+function readPersistToArgument(scriptArguments) {
+  for (let index = 0; index < scriptArguments.length; index += 1) {
+    const argument = scriptArguments[index];
+    if (argument === "--persist-to") return scriptArguments[index + 1] ?? null;
     if (argument.startsWith("--persist-to=")) return argument.slice("--persist-to=".length);
   }
   return null;
@@ -272,9 +348,10 @@ function readPersistToArgument(arguments_) {
 /** The closest ancestor that is a wrangler development process with a --persist-to. */
 function findBindingAncestor(chain) {
   for (const pid of chain) {
-    const arguments_ = readProcessArguments(pid);
-    if (!isWranglerDevProcess(pid, arguments_)) continue;
-    const persistTo = readPersistToArgument(arguments_);
+    const entry = nodeScriptEntryPoint(readProcessArguments(pid));
+    if (!entry) continue;
+    if (!isWranglerDevProcess(pid, entry)) continue;
+    const persistTo = readPersistToArgument(entry.args);
     if (!persistTo) continue;
     return { pid, persistTo };
   }

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -409,13 +410,25 @@ async function isPortListening(port, timeoutMs = 10000) {
 }
 
 /**
+ * The canonical path of an entry script of the wrangler package that is
+ * installed in this workspace. The test resolves it on its own, so the
+ * adversarial case does not depend on the code under test.
+ */
+function installedWranglerEntryScriptPath() {
+  const requireFromTest = createRequire(import.meta.url);
+  const manifestPath = requireFromTest.resolve("wrangler/package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  return realpathSync(resolve(dirname(manifestPath), manifest.main));
+}
+
+/**
  * A local server that only pretends to be wrangler: its command line mentions
  * wrangler, it carries a dev argument and a --persist-to, and it holds a state
  * file open inside the claimed directory.
  */
-function startFakeWranglerServer({ stateDir, port }) {
+function startFakeWranglerServer({ stateDir, port, scriptName = join("wrangler", "bin", "wrangler.js"), extraArguments = [] }) {
   const root = makeTemporaryDirectory("scalius-fake-wrangler-");
-  const script = join(root, "wrangler", "bin", "wrangler.js");
+  const script = join(root, scriptName);
   mkdirSync(dirname(script), { recursive: true });
   mkdirSync(join(stateDir, "v3"), { recursive: true });
   writeFileSync(script, [
@@ -431,7 +444,7 @@ function startFakeWranglerServer({ stateDir, port }) {
 
   const child = spawn(
     process.execPath,
-    [script, "dev", "--local", "--persist-to", stateDir, "--port", String(port)],
+    [script, "dev", "--local", "--persist-to", stateDir, "--port", String(port), ...extraArguments],
     { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
   );
   child.stdout.resume();
@@ -661,6 +674,66 @@ describe("a process that only pretends to be wrangler", () => {
       await fake.stop();
     }
   }, 30000);
+
+  it("refuses a local server that only names an installed wrangler script as an argument", async () => {
+    const stateDir = makeStateDirectory();
+    const port = await freePort();
+    const fake = startFakeWranglerServer({
+      stateDir,
+      port,
+      scriptName: "fake-wrangler-server.mjs",
+      extraArguments: ["--config", installedWranglerEntryScriptPath()],
+    });
+    try {
+      await fake.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir,
+      })).toThrow(/wrangler/i);
+    } finally {
+      await fake.stop();
+    }
+  }, 30000);
+});
+
+describe("the script node executes", () => {
+  it("reads the script that follows a node option", async () => {
+    const { nodeScriptEntryPoint } = await import("./manual-cod-deposit-acceptance.state-binding.mjs");
+    expect(nodeScriptEntryPoint([
+      "/usr/bin/node",
+      "--no-warnings",
+      "/pkg/wrangler-dist/cli.js",
+      "dev",
+      "--persist-to",
+      "/state",
+    ])).toEqual({ script: "/pkg/wrangler-dist/cli.js", args: ["dev", "--persist-to", "/state"] });
+  });
+
+  it("reads the script that follows an option with a separate value", async () => {
+    const { nodeScriptEntryPoint } = await import("./manual-cod-deposit-acceptance.state-binding.mjs");
+    expect(nodeScriptEntryPoint([
+      "/usr/bin/node",
+      "--title",
+      "acceptance",
+      "/pkg/bin/wrangler.js",
+      "dev",
+    ])).toEqual({ script: "/pkg/bin/wrangler.js", args: ["dev"] });
+  });
+
+  it("refuses to guess when an unknown option precedes the script", async () => {
+    const { nodeScriptEntryPoint } = await import("./manual-cod-deposit-acceptance.state-binding.mjs");
+    expect(nodeScriptEntryPoint([
+      "/usr/bin/node",
+      "--unknown-option",
+      "/pkg/bin/wrangler.js",
+      "dev",
+    ])).toBeNull();
+  });
+
+  it("refuses to guess when node evaluates code instead of a script", async () => {
+    const { nodeScriptEntryPoint } = await import("./manual-cod-deposit-acceptance.state-binding.mjs");
+    expect(nodeScriptEntryPoint(["/usr/bin/node", "--eval", "console.log(1)"])).toBeNull();
+  });
 });
 
 describe("a wrangler stack started with a relative --persist-to", () => {
