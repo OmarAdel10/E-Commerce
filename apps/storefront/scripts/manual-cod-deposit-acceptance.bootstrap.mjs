@@ -356,6 +356,7 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
   const allItems = [];
   let after = undefined;
   const apiBase = baseUrl ?? API;
+  const seenCursors = new Set();
 
   while (true) {
     const queryParams = new URLSearchParams({ limit: "100" });
@@ -377,12 +378,25 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
     });
     const text = await response.text();
     let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+    try { data = text ? JSON.parse(text) : null; } catch {
+      throw new Error(`admin ${method} ${fullPath} returned invalid JSON: ${text.slice(0, 200)}`);
+    }
     if (!response.ok) {
       throw new Error(`admin ${method} ${fullPath} failed: ${response.status} ${text}`);
     }
-    const unwrapped = data && typeof data === "object" && data.data !== undefined ? data.data : data;
-    const items = unwrapped[Object.keys(unwrapped).find((k) => Array.isArray(unwrapped[k]))] ?? [];
+    if (data === null || typeof data !== "object") {
+      throw new Error(`admin ${method} ${fullPath} returned non-object response`);
+    }
+    const unwrapped = data.data !== undefined ? data.data : data;
+    if (unwrapped === null || typeof unwrapped !== "object") {
+      throw new Error(`admin ${method} ${fullPath} returned invalid response structure`);
+    }
+    // Require the orders array to exist and be an array
+    const ordersKey = Object.keys(unwrapped).find((k) => Array.isArray(unwrapped[k]));
+    if (!ordersKey) {
+      throw new Error(`admin ${method} ${fullPath} missing expected array property (e.g., "orders")`);
+    }
+    const items = unwrapped[ordersKey];
     allItems.push(...items);
 
     if (predicate) {
@@ -391,11 +405,26 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
       }
     }
 
+    // Require pageInfo object
     const pageInfo = unwrapped.pageInfo;
-    if (!pageInfo?.hasNextPage) break;
-    if (!pageInfo?.endCursor) {
+    if (!pageInfo || typeof pageInfo !== "object") {
+      throw new Error(`admin ${method} ${fullPath} missing or invalid pageInfo`);
+    }
+    // Require hasNextPage to be a boolean
+    if (typeof pageInfo.hasNextPage !== "boolean") {
+      throw new Error(`admin ${method} ${fullPath} pageInfo.hasNextPage must be a boolean`);
+    }
+    if (!pageInfo.hasNextPage) break;
+
+    // Require endCursor when hasNextPage is true
+    if (!pageInfo.endCursor) {
       throw new Error(`Pagination incomplete: hasNextPage=true but no endCursor in response from ${url}`);
     }
+    // Detect cursor cycles
+    if (seenCursors.has(pageInfo.endCursor)) {
+      throw new Error(`Cursor cycle detected: repeated endCursor "${pageInfo.endCursor}" in response from ${url}`);
+    }
+    seenCursors.add(pageInfo.endCursor);
     after = pageInfo.endCursor;
   }
 
@@ -411,6 +440,7 @@ async function assertTargetStoreIsEmpty() {
   assertEmptyAcceptanceStore({
     products: products.products ?? [],
     orders: ordersResult.items,
+    scanComplete: !ordersResult.found,
   });
 }
 

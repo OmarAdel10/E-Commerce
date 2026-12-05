@@ -130,7 +130,7 @@ function isLocalUrl(value) {
  * The bootstrap rewrites store settings, so it only runs against an empty
  * store: products and live orders mean somebody is trading there.
  */
-export function assertEmptyAcceptanceStore({ products = [], orders = [] }) {
+export function assertEmptyAcceptanceStore({ products = [], orders = [], scanComplete = true }) {
   const liveProducts = products.filter((product) => product && product.trashed !== true && !product.deletedAt);
   if (liveProducts.length > 0) {
     throw new Error(
@@ -140,9 +140,11 @@ export function assertEmptyAcceptanceStore({ products = [], orders = [] }) {
   }
   const liveOrders = orders.filter((order) => order && order.status !== "cancelled");
   if (liveOrders.length > 0) {
+    const prefix = scanComplete
+      ? `Refusing to run: the target store already holds ${liveOrders.length} order(s) that are not cancelled; `
+      : `Refusing to run: at least ${liveOrders.length} live order(s) found in pages scanned (pagination stopped early); `;
     throw new Error(
-      `Refusing to run: the target store already holds ${liveOrders.length} order(s) that are not cancelled; ` +
-      "the acceptance store must be empty.",
+      prefix + "the acceptance store must be empty.",
     );
   }
 }

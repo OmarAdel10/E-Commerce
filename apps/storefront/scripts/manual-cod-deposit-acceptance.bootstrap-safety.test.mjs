@@ -361,6 +361,98 @@ describe("fetchAllPaginatedAdmin — cursor pagination and short-circuit", () =>
 
     await new Promise((resolvePromise) => errorServer.close(resolvePromise));
   }, 10000);
+
+  it("rejects HTTP 200 with missing pageInfo", async () => {
+    const pages = [
+      { orders: [{ id: "o_1", status: "cancelled" }], pagination: { total: 1, totalIsCapped: false, page: 1, limit: 100, totalPages: 1, offset: 0 } },
+    ];
+    const paginatedServer = await makePaginatedServer(pages);
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: paginatedServer.url,
+    })).rejects.toThrow(/pageInfo/);
+
+    await paginatedServer.close();
+  }, 10000);
+
+  it("rejects HTTP 200 with missing hasNextPage", async () => {
+    const pages = [
+      { orders: [{ id: "o_1", status: "cancelled" }], pagination: { total: 1, totalIsCapped: false, page: 1, limit: 100, totalPages: 1, offset: 0 }, pageInfo: { endCursor: "cursor1" } },
+    ];
+    const paginatedServer = await makePaginatedServer(pages);
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: paginatedServer.url,
+    })).rejects.toThrow(/hasNextPage/);
+
+    await paginatedServer.close();
+  }, 10000);
+
+  it("rejects HTTP 200 with missing orders array", async () => {
+    const pages = [
+      { pagination: { total: 1, totalIsCapped: false, page: 1, limit: 100, totalPages: 1, offset: 0 }, pageInfo: { hasNextPage: false, endCursor: null } },
+    ];
+    const paginatedServer = await makePaginatedServer(pages);
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: paginatedServer.url,
+    })).rejects.toThrow(/orders/);
+
+    await paginatedServer.close();
+  }, 10000);
+
+  it("rejects HTTP 200 with malformed JSON", async () => {
+    const malformedServer = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "application/json" }).end("not valid json");
+    });
+    await new Promise((resolvePromise) => malformedServer.listen(0, "127.0.0.1", resolvePromise));
+    const { port } = malformedServer.address();
+    const malformedUrl = `http://127.0.0.1:${port}`;
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: malformedUrl,
+    })).rejects.toThrow();
+
+    await new Promise((resolvePromise) => malformedServer.close(resolvePromise));
+  }, 10000);
+
+  it("rejects hasNextPage=true with null endCursor", async () => {
+    const pages = [
+      { orders: [{ id: "o_1", status: "cancelled" }], pagination: { total: 2, totalIsCapped: false, page: 1, limit: 100, totalPages: 1, offset: 0 }, pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: "cursor1", endCursor: null } },
+    ];
+    const paginatedServer = await makePaginatedServer(pages);
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: paginatedServer.url,
+    })).rejects.toThrow(/endCursor/);
+
+    await paginatedServer.close();
+  }, 10000);
+
+  it("rejects repeated cursor without infinite loop", async () => {
+    const pages = [
+      { orders: [{ id: "o_1", status: "cancelled" }], pagination: { total: 2, totalIsCapped: false, page: 1, limit: 100, totalPages: 1, offset: 0 }, pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: "cursor1", endCursor: "cursor1" } },
+    ];
+    const paginatedServer = await makePaginatedServer(pages);
+
+    const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
+    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+      predicate: (o) => o.status !== "cancelled",
+      baseUrl: paginatedServer.url,
+    })).rejects.toThrow(/Cursor cycle detected/);
+
+    await paginatedServer.close();
+  }, 10000);
 });
 
 function runBootstrap(env, script = bootstrapScript) {
