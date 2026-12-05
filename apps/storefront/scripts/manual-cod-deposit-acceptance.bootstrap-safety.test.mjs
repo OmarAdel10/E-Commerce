@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ACCEPTANCE_OPT_IN_VARIABLE,
@@ -392,9 +393,96 @@ async function freePort() {
   return port;
 }
 
+/** Whether something accepts connections on a local port right now. */
+async function isPortListening(port, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const listening = await new Promise((resolvePromise) => {
+      const socket = connect(port, "127.0.0.1");
+      socket.once("connect", () => { socket.destroy(); resolvePromise(true); });
+      socket.once("error", () => { socket.destroy(); resolvePromise(false); });
+    });
+    if (listening) return true;
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+  }
+  return false;
+}
+
+/**
+ * A local server that only pretends to be wrangler: its command line mentions
+ * wrangler, it carries a dev argument and a --persist-to, and it holds a state
+ * file open inside the claimed directory.
+ */
+function startFakeWranglerServer({ stateDir, port }) {
+  const root = makeTemporaryDirectory("scalius-fake-wrangler-");
+  const script = join(root, "wrangler", "bin", "wrangler.js");
+  mkdirSync(dirname(script), { recursive: true });
+  mkdirSync(join(stateDir, "v3"), { recursive: true });
+  writeFileSync(script, [
+    'import { openSync } from "node:fs";',
+    'import { createServer } from "node:http";',
+    'const persistTo = process.argv[process.argv.indexOf("--persist-to") + 1];',
+    'const port = Number(process.argv[process.argv.indexOf("--port") + 1]);',
+    'openSync(`${persistTo}/v3/fake-state.sqlite`, "a");',
+    'const server = createServer((request, response) => response.writeHead(200).end("ok"));',
+    'server.listen(port, "127.0.0.1", () => console.log("Ready on"));',
+    "",
+  ].join("\n"));
+
+  const child = spawn(
+    process.execPath,
+    [script, "dev", "--local", "--persist-to", stateDir, "--port", String(port)],
+    { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  child.stdout.resume();
+  child.stderr.resume();
+
+  return {
+    ready: isPortListening(port),
+    stop: async () => {
+      child.kill("SIGTERM");
+      await new Promise((resolvePromise) => {
+        if (child.exitCode !== null) {
+          resolvePromise();
+          return;
+        }
+        child.once("close", resolvePromise);
+        setTimeout(resolvePromise, 5000);
+      });
+    },
+  };
+}
+
+/** Run the binding proof in a child process that runs from a chosen directory. */
+function runProofInChild({ apiUrl, stateDir, cwd }) {
+  const source = [
+    `import { assertAcceptanceApiStateBinding } from ${JSON.stringify(pathToFileURL(stateBindingScript).href)};`,
+    "try {",
+    "  assertAcceptanceApiStateBinding({ apiUrl: process.env.PROOF_API_URL, stateDir: process.env.PROOF_STATE_DIR });",
+    "  console.log('accepted');",
+    "} catch (error) {",
+    "  console.error(error.message);",
+    "  process.exit(3);",
+    "}",
+  ].join("\n");
+  return new Promise((resolvePromise) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", source], {
+      cwd,
+      env: { ...process.env, PROOF_API_URL: apiUrl, PROOF_STATE_DIR: stateDir },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.on("close", (code) => resolvePromise({ code, stdout, stderr }));
+  });
+}
+
 /** A real wrangler development stack, bound to the state directory it is given. */
-function startWranglerStack({ stateDir, port }) {
+function startWranglerStack({ stateDir, port, persistTo = stateDir }) {
   const root = makeTemporaryDirectory("scalius-acceptance-stack-");
+  const boundStateDir = isAbsolute(persistTo) ? persistTo : join(root, persistTo);
   writeFileSync(
     join(root, "worker.js"),
     'export default { async fetch() { return new Response("ok"); } };\n',
@@ -413,7 +501,7 @@ function startWranglerStack({ stateDir, port }) {
 
   const child = spawn(
     findWranglerBinary(),
-    ["dev", "--local", "--persist-to", stateDir, "--port", String(port), "--name", "acceptance-proof"],
+    ["dev", "--local", "--persist-to", persistTo, "--port", String(port), "--name", "acceptance-proof"],
     {
       cwd: root,
       detached: true,
@@ -440,13 +528,16 @@ function startWranglerStack({ stateDir, port }) {
     setTimeout(() => {
       clearInterval(timer);
       rejectPromise(new Error(`wrangler dev did not become ready:\n${output}`));
-    }, 90000);
+    }, 180000);
   });
 
   return {
     ready,
+    root,
+    port,
+    stateDir: boundStateDir,
     stop: async () => {
-      if (child.exitCode === null) {
+      if (child.exitCode === null && child.pid !== undefined) {
         try {
           process.kill(-child.pid, "SIGTERM");
         } catch {
@@ -461,6 +552,15 @@ function startWranglerStack({ stateDir, port }) {
         child.once("close", resolvePromise);
         setTimeout(resolvePromise, 5000);
       });
+      // A stack whose working directory was deleted cannot shut down
+      // gracefully, so the whole process group is killed afterwards.
+      if (child.exitCode === null && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // the stack is already gone
+        }
+      }
     },
   };
 }
@@ -481,7 +581,7 @@ describe("the API state directory binding proof", () => {
     } finally {
       await stack.stop();
     }
-  }, 150000);
+  }, 240000);
 
   it("refuses when the running API is bound to a different state directory", async () => {
     const claimedStateDir = makeStateDirectory();
@@ -497,7 +597,7 @@ describe("the API state directory binding proof", () => {
     } finally {
       await stack.stop();
     }
-  }, 150000);
+  }, 240000);
 
   it("refuses an environment that claims a state directory the running API does not use", async () => {
     const claimedStateDir = makeStateDirectory();
@@ -513,7 +613,7 @@ describe("the API state directory binding proof", () => {
     } finally {
       await stack.stop();
     }
-  }, 150000);
+  }, 240000);
 
   it("refuses when no local API listens on the configured port", () => {
     expect(() => assertAcceptanceApiStateBinding({
@@ -544,6 +644,81 @@ describe("the API state directory binding proof", () => {
       { pid: 101, persistTo: "/tmp/one" },
     ])).toEqual({ pid: 101, persistTo: "/tmp/one" });
   });
+});
+
+describe("a process that only pretends to be wrangler", () => {
+  it("refuses a local server whose command line mentions wrangler", async () => {
+    const stateDir = makeStateDirectory();
+    const port = await freePort();
+    const fake = startFakeWranglerServer({ stateDir, port });
+    try {
+      await fake.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir,
+      })).toThrow(/wrangler/i);
+    } finally {
+      await fake.stop();
+    }
+  }, 30000);
+});
+
+describe("a wrangler stack started with a relative --persist-to", () => {
+  let stack;
+
+  beforeAll(async () => {
+    const port = await freePort();
+    stack = startWranglerStack({ port, persistTo: "relative-state" });
+    await stack.ready;
+  }, 240000);
+
+  afterAll(async () => {
+    await stack?.stop();
+  });
+
+  it("resolves the relative value against the working directory of the wrangler process", () => {
+    const binding = assertAcceptanceApiStateBinding({
+      apiUrl: `http://127.0.0.1:${stack.port}`,
+      stateDir: stack.stateDir,
+    });
+    expect(binding.stateDir).toBe(canonicalPath(stack.stateDir));
+  });
+
+  it("does not accept the relative value resolved against the bootstrap working directory", async () => {
+    const bootstrapCwd = makeTemporaryDirectory("scalius-bootstrap-cwd-");
+    const claimed = join(bootstrapCwd, "relative-state");
+    mkdirSync(claimed, { recursive: true });
+    const result = await runProofInChild({
+      apiUrl: `http://127.0.0.1:${stack.port}`,
+      stateDir: claimed,
+      cwd: bootstrapCwd,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(canonicalPath(stack.stateDir));
+  });
+});
+
+describe("a wrangler process whose working directory disappeared", () => {
+  it("refuses the relative --persist-to instead of falling back to the bootstrap working directory", async () => {
+    const port = await freePort();
+    const stack = startWranglerStack({ port, persistTo: "relative-state" });
+    try {
+      await stack.ready;
+      rmSync(stack.root, { recursive: true, force: true });
+      const bootstrapCwd = makeTemporaryDirectory("scalius-bootstrap-cwd-");
+      const claimed = join(bootstrapCwd, "relative-state");
+      mkdirSync(claimed, { recursive: true });
+      const result = await runProofInChild({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir: claimed,
+        cwd: bootstrapCwd,
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toMatch(/working directory/i);
+    } finally {
+      await stack.stop();
+    }
+  }, 240000);
 });
 
 describe("the isolation gate cannot be bypassed", () => {

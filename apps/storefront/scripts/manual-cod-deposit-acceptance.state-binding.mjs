@@ -12,13 +12,30 @@
  * The proof therefore reads the operating system, without sending a single
  * request:
  *
- *   1. the process that listens on the API port must be a wrangler
- *      development process, and its --persist-to argument must resolve to the
- *      claimed directory (relative values resolve against the process working
- *      directory, which is what wrangler itself does);
+ *   1. the process that listens on the API port must belong to a wrangler
+ *      development process, and that process' --persist-to argument must
+ *      resolve to the claimed directory (relative values resolve against the
+ *      working directory of the wrangler process, which is what wrangler itself
+ *      does);
  *   2. that wrangler process tree must hold state files open inside the
  *      claimed directory, so the running worker really uses that state and not
  *      only a command line that claims it.
+ *
+ * Identity rule for step 1: a process only counts as wrangler when it runs
+ * node and one of its arguments is, after every symlink is resolved, an entry
+ * script of the wrangler package that is installed in this workspace. The
+ * entry scripts are derived from that package' own manifest (its main field
+ * and its bin entries) and are resolved through node's own resolver, so the
+ * proof follows the pnpm store layout instead of a hardcoded path. A command
+ * line that merely mentions "wrangler" - a script of the same name somewhere
+ * else, a copied file, a fake server - proves nothing and is refused.
+ *
+ * The listening process is usually the workerd child of the wrangler process,
+ * so the ancestors of the listener are searched for the wrangler process
+ * itself. When the working directory of that process cannot be read - for
+ * example because the directory was deleted while the stack kept running - the
+ * proof refuses: the working directory of the bootstrap process is never used
+ * as a substitute.
  *
  * Both signals have to agree with the claimed directory. Anything else - no
  * listener, another state directory, a process that is not wrangler, an
@@ -27,7 +44,11 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
+
+const requireFromHere = createRequire(import.meta.url);
+let cachedWranglerEntryScripts = null;
 
 /** Run a command and collect its output without ever throwing on a non-zero exit. */
 function runCommand(command, args) {
@@ -99,15 +120,92 @@ function readProcessArguments(pid) {
   return line ? line.split(/\s+/) : [];
 }
 
+/**
+ * The entry scripts of the wrangler package installed in this workspace.
+ *
+ * They are derived from the package manifest itself (its main field and its
+ * bin entries) and resolved through node's own resolver, so the pnpm store
+ * layout is followed instead of a hardcoded path.
+ */
+function wranglerEntryScripts() {
+  if (cachedWranglerEntryScripts) return cachedWranglerEntryScripts;
+
+  let manifestPath;
+  try {
+    manifestPath = requireFromHere.resolve("wrangler/package.json");
+  } catch {
+    throw new Error(
+      `Refusing to run: the installed wrangler package could not be resolved from ${import.meta.dirname}; ` +
+      "install the workspace dependencies before proving which state directory the local API uses.",
+    );
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch {
+    throw new Error(
+      `Refusing to run: the manifest of the installed wrangler package could not be read: ${manifestPath}.`,
+    );
+  }
+
+  const packageRoot = dirname(manifestPath);
+  const candidates = [];
+  if (typeof manifest.main === "string") candidates.push(manifest.main);
+  const bins = typeof manifest.bin === "string" ? [manifest.bin] : Object.values(manifest.bin ?? {});
+  for (const bin of bins) {
+    if (typeof bin === "string") candidates.push(bin);
+    else if (typeof bin?.path === "string") candidates.push(bin.path);
+  }
+  if (candidates.length === 0) {
+    throw new Error(
+      `Refusing to run: the installed wrangler package exposes no entry script: ${manifestPath}.`,
+    );
+  }
+
+  cachedWranglerEntryScripts = [
+    ...new Set(candidates.map((candidate) => canonicalPath(resolve(packageRoot, candidate)))),
+  ];
+  return cachedWranglerEntryScripts;
+}
+
+/** The executable of a process, or null when the operating system hides it. */
+function readProcessExecutable(pid) {
+  try {
+    return readlinkSync(`/proc/${pid}/exe`);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the process runs on node itself. */
+function isNodeProcess(pid) {
+  const executable = readProcessExecutable(pid);
+  if (!executable) return false;
+  const name = basename(executable.replace(/ \(deleted\)$/, ""));
+  return name === "node" || name === "nodejs";
+}
+
+/** Whether an argument is one of the entry scripts of the installed wrangler. */
+function isInstalledWranglerScript(argument) {
+  if (!isAbsolute(argument)) return false;
+  return wranglerEntryScripts().includes(canonicalPath(argument));
+}
+
 function readProcessWorkingDirectory(pid) {
   try {
-    return readlinkSync(`/proc/${pid}/cwd`);
+    const link = readlinkSync(`/proc/${pid}/cwd`);
+    // A deleted working directory is reported with a " (deleted)" suffix and
+    // cannot be used to resolve a relative path.
+    return link.endsWith(" (deleted)") ? null : link;
   } catch {
     // /proc is unavailable or unreadable: fall back to lsof
   }
   const lsof = runCommand("lsof", ["-p", String(pid), "-a", "-d", "cwd", "-Fn"]);
   const name = lsof.output.split("\n").find((line) => line.startsWith("n"));
-  return name ? name.slice(1) : null;
+  if (!name) return null;
+  const value = name.slice(1);
+  return value.endsWith(" (deleted)") ? null : value;
 }
 
 function readProcessTable() {
@@ -149,10 +247,17 @@ function descendantPids(rootPid, table) {
   return found;
 }
 
-function isWranglerDevProcess(arguments_) {
-  const mentionsWrangler = arguments_.some((argument) =>
-    argument.includes("/wrangler/") || argument.includes("wrangler-dist"));
-  return mentionsWrangler && arguments_.includes("dev");
+/**
+ * Whether the process really is the installed wrangler command line interface.
+ *
+ * A command line that merely mentions wrangler proves nothing: the process
+ * must run node and must name an entry script of the installed wrangler
+ * package, with every symlink resolved.
+ */
+function isWranglerDevProcess(pid, arguments_) {
+  if (!arguments_.includes("dev")) return false;
+  if (!isNodeProcess(pid)) return false;
+  return arguments_.some((argument) => isInstalledWranglerScript(argument));
 }
 
 function readPersistToArgument(arguments_) {
@@ -168,7 +273,7 @@ function readPersistToArgument(arguments_) {
 function findBindingAncestor(chain) {
   for (const pid of chain) {
     const arguments_ = readProcessArguments(pid);
-    if (!isWranglerDevProcess(arguments_)) continue;
+    if (!isWranglerDevProcess(pid, arguments_)) continue;
     const persistTo = readPersistToArgument(arguments_);
     if (!persistTo) continue;
     return { pid, persistTo };
@@ -240,13 +345,20 @@ export function assertAcceptanceApiStateBinding({ apiUrl, stateDir }) {
   const bindings = listenerPids.map((pid) => findBindingAncestor(ancestorChain(pid, table)));
   if (bindings.some((binding) => binding === null)) {
     throw new Error(
-      `Refusing to run: the local API on port ${port} is not a wrangler development process, so its state ` +
-      "directory cannot be proven.",
+      `Refusing to run: the local API on port ${port} is not served by the installed wrangler development process, ` +
+      "so its state directory cannot be proven.",
     );
   }
 
   const binding = selectBindingAncestor(bindings);
-  const workingDirectory = readProcessWorkingDirectory(binding.pid) ?? process.cwd();
+  const workingDirectory = readProcessWorkingDirectory(binding.pid);
+  if (!workingDirectory) {
+    throw new Error(
+      `Refusing to run: the working directory of the wrangler process ${binding.pid} that serves port ${port} cannot be read, ` +
+      `so its --persist-to (${binding.persistTo}) cannot be resolved; start the acceptance stack from a directory that still ` +
+      "exists and try again.",
+    );
+  }
   const boundStateDir = canonicalPath(
     isAbsolute(binding.persistTo) ? binding.persistTo : resolve(workingDirectory, binding.persistTo),
   );
