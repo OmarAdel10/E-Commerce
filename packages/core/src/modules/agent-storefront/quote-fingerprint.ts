@@ -1,6 +1,6 @@
 import { AppError } from "@scalius/core/errors";
 import type { TaxQuote } from "@scalius/core/modules/tax/browser";
-import type { ManualCodDepositTerms } from "@scalius/shared/checkout-payment";
+import { manualCodDepositFingerprintIdentity, type ManualCodDepositTerms } from "@scalius/shared/checkout-payment";
 
 export interface AgentStorefrontCheckoutQuoteFingerprintInput {
   contextRevision: number;
@@ -38,10 +38,7 @@ export async function buildAgentStorefrontCheckoutQuoteFingerprint(
     taxMinor: input.quote.taxMinor,
     totalMinor: input.quote.totalMinor,
     ...(input.manualCodDeposit ? {
-      manualCodDeposit: [
-        input.manualCodDeposit.depositMinor, input.manualCodDeposit.balanceMinor,
-        input.manualCodDeposit.percent, input.manualCodDeposit.instructions,
-      ],
+      manualCodDeposit: manualCodDepositFingerprintIdentity(input.manualCodDeposit),
     } : {}),
     lines: input.quote.lines.map((line) => [
       line.productId,

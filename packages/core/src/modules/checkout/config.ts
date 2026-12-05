@@ -219,7 +219,7 @@ export async function getCheckoutConfig(
         if (providers.currencyIssue(methodId, localCurrencyCode) !== null) continue;
         if (!isCheckoutGatewayUsableForFlow({ gatewayId: methodId, checkoutMode, partialPaymentEnabled, partialPaymentAmount, codDepositEnabled: checkout.codDepositEnabled })) continue;
         // A method that serves only some shipping countries says which:
-        // checkout hides it for a delivery elsewhere (cash on delivery: BD).
+        // checkout hides it for a delivery elsewhere (cash on delivery: BD and EG).
         const countries = providers.countries(methodId);
         const served = countries === "any" ? {} : { countries: [...countries] };
         if (methodId === COD_PAYMENT_METHOD) {

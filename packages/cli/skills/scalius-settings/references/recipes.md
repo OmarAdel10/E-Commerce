@@ -10,11 +10,11 @@ Every write: dryRun first. [approval] = destructive or financial: the write answ
 2. read   dashboard.payments.methods_get: only when an issue names payments
 3. read   dashboard.shipping_methods.list: only when an issue names delivery
 
-## Enable cash on delivery for Bangladesh only
+## Enable cash on delivery for Bangladesh and Egypt
 1. read   dashboard.payments.methods_get: enabled methods and revision
 2. write  dashboard.payments.methods_update rev; needs body.enabledMethods, body.defaultMethod: all enabled methods plus cod, defaultMethod, expectedRevision
 3. verify dashboard.checkout.readiness_get
-Note: COD is Bangladesh-only by its own country rule; nothing else to restrict.
+Note: COD serves Bangladesh and Egypt by its own country rule; nothing else to restrict.
 
 ## Delivery 60 inside Dhaka, 120 outside
 1. read   dashboard.shipping_methods.list: existing zones

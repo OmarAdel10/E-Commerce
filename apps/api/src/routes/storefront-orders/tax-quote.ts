@@ -40,6 +40,8 @@ import {
     resolveCartPaymentMethods,
     resolveDeferredPaymentEligibility,
     resolveManualCodDeposit,
+    manualCodDepositApplies,
+    resolveCodDepositQualifyingMerchandiseWhenApplicable,
     storefrontLinePropertiesHashes,
     validateStorefrontDeliveryPreflight,
     validateStorefrontCartItems,
@@ -141,7 +143,7 @@ const taxQuoteResponseSchema = z.object({
   /** Pickup location and hours, for a pickup method. */
   pickup: z.object({ address: z.string().nullable(), hours: z.string().nullable() }).nullable(),
   allowedPaymentMethods: allowedPaymentMethodsSchema.openapi({
-    description: "Payment methods for the amount due. Exactly [\"gift_card\"] when gift cards cover the whole order; cash on delivery only when something is shipped, collected or performed, and only for a delivery to a country it serves (Bangladesh).",
+    description: "Payment methods for the amount due. Exactly [\"gift_card\"] when gift cards cover the whole order; cash on delivery only when something is shipped, collected or performed, and only for a delivery to a country the configured provider serves.",
   }),
   discounts: z.array(quotedDiscountLineSchema).openapi({
     description: "One line per applied discount (automatic and code), with its own amount.",
@@ -385,11 +387,49 @@ app.openapi(taxQuoteRoute, async (c) => {
       .filter((item) => item.isGiftCard)
       .map((item) => buildStorefrontTaxAllocationLineId(item.index, item.variantId))),
   });
-  const coveredByGiftCards = giftCardTender.appliedTotalMinor > 0 && giftCardTender.amountDueMinor === 0;
-  const manualDeposit = resolveManualCodDeposit(checkoutSettings, quote, currency, {
+  const giftCardsApplied = giftCardTender.appliedTotalMinor > 0;
+  const coveredByGiftCards = giftCardsApplied && giftCardTender.amountDueMinor === 0;
+  const productPolicyById = new Map(
+    cartValidation.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
+  );
+  // The country the order is handed over in: the delivery's, else the store's.
+  const paymentCountry = paymentCountryOf(
+    delivery.fulfilment,
+    delivery.address?.countryCode,
+    pricing.storeCountryCode,
+  );
+  // The deposit basis is read only for an order that can pay cash on
+  // delivery: an order that cannot never carries deposit terms, so a
+  // pricing inconsistency in the deposit policy must not fail its quote.
+  // A country cash on delivery does not serve is such an order: the method
+  // is not offered, so the order carries no deposit terms either.
+  const codDepositApplies = manualCodDepositApplies({
+    codDepositEnabled: checkoutSettings.codDepositEnabled === true,
     allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
-    giftCardsApplied: giftCardTender.appliedTotalMinor > 0,
-  }, paymentProviders);
+    giftCardsApplied,
+    codEnabled: paymentMethods.enabledMethods.includes("cod"),
+    codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+  });
+  const qualifyingMerchandise = resolveCodDepositQualifyingMerchandiseWhenApplicable(
+    codDepositApplies,
+    {
+      quoteLines: quote.lines,
+      cartItems: cartValidation.items,
+      productPolicyById,
+      globalDefaultProductPolicy: checkoutSettings.codDepositDefaultProductPolicy,
+    },
+  );
+  const manualDeposit = resolveManualCodDeposit(
+    checkoutSettings,
+    quote,
+    currency,
+    {
+      allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
+      giftCardsApplied,
+    },
+    paymentProviders,
+    qualifyingMerchandise,
+  );
   // Paying later (an invoice) reaches only a signed-in buyer it names: read
   // only when such a method is enabled and the buyer is signed in.
   const deferred = coveredByGiftCards
@@ -407,8 +447,8 @@ app.openapi(taxQuoteRoute, async (c) => {
       manualDeposit.error ? paymentMethods.enabledMethods.filter((method) => method !== "cod") : paymentMethods.enabledMethods,
       delivery.fulfilment,
       // A method that doesn't serve the country the order is handed over in
-      // (the delivery's, else the store's) is not offered (cash on delivery: Bangladesh).
-      paymentCountryOf(delivery.fulfilment, delivery.address?.countryCode, pricing.storeCountryCode),
+      // (the delivery's, else the store's) is not offered (cash on delivery: Bangladesh and Egypt).
+      paymentCountry,
       paymentProviders,
       // A gateway that can't charge the order's currency is not offered.
       quote.currencyCode,

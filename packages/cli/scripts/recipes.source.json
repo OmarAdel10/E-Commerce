@@ -311,13 +311,13 @@
           ]
         },
         {
-          "title": "Enable cash on delivery for Bangladesh only",
+          "title": "Enable cash on delivery for Bangladesh and Egypt",
           "steps": [
             ["read", "dashboard.payments.methods_get", "enabled methods and revision"],
             ["write", "dashboard.payments.methods_update", "all enabled methods plus cod, defaultMethod, expectedRevision"],
             ["verify", "dashboard.checkout.readiness_get"]
           ],
-          "note": "COD is Bangladesh-only by its own country rule; nothing else to restrict."
+          "note": "COD serves Bangladesh and Egypt by its own country rule; nothing else to restrict."
         },
         {
           "title": "Delivery 60 inside Dhaka, 120 outside",

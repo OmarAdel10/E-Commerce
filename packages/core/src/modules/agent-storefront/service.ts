@@ -24,7 +24,9 @@ import {
   resolveBundlePromotionInterplay,
   paymentCountryOf,
   resolveCartPaymentMethods,
+  manualCodDepositApplies,
   resolveManualCodDeposit,
+  resolveCodDepositQualifyingMerchandiseWhenApplicable,
   presentStorefrontCartValidation,
   presentStorefrontDeliveryPreflight,
   summarizeStorefrontCartFulfilment,
@@ -101,6 +103,7 @@ interface AgentStorefrontCartState {
   valid: boolean;
   issues: CartValidation["issues"];
   items: CartValidation["items"];
+  productRows: CartValidation["productRows"];
   subtotalMinor: number;
   hasFreeDeliveryProduct: boolean;
   /** The buyer's segments that priced the cart (never presented). */
@@ -163,7 +166,7 @@ export interface AgentStorefrontCheckoutQuote {
   shippingRates: Array<{ id: string; name: string; kind: "delivery" | "pickup"; amount: number; amountMinor: number }> | null;
   /**
    * The payment methods submit accepts when an app or the delivery country
-   * changed them (cash on delivery serves Bangladesh); null when none did.
+   * changed them (cash on delivery serves Bangladesh and Egypt); null when none did.
    */
   paymentMethods: Array<{ id: string; name: string }> | null;
 }
@@ -697,6 +700,7 @@ async function loadAgentStorefrontCart(
     valid: validation.valid,
     issues: validation.issues,
     items: validation.items,
+    productRows: validation.productRows,
     subtotalMinor: validation.subtotalMinor,
     hasFreeDeliveryProduct: validation.hasFreeDeliveryProduct,
     // The buyer's segments that priced the cart: what apps see as `customer.segmentIds`.
@@ -998,22 +1002,58 @@ export async function quoteAgentStorefrontCheckout(
   assertNoCheckoutRuleErrors(pricing.ruleErrors);
   assertDiscountCodesApplied(pricing.typedCodes);
   const quote = pricing.taxQuote;
-  // Apps narrow and present the methods submit accepts (read only when an
-  // app adjusts them, or when a delivery abroad may rule a method out:
-  // cash on delivery serves Bangladesh).
-  const paymentProviders = input.paymentProviders ?? BUILT_IN_PAYMENT_PROVIDERS;
-  const manualDeposit = resolveManualCodDeposit(checkoutSettings, quote, shopCurrency, {
-    allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
-    giftCardsApplied: false,
-  }, paymentProviders);
   // Where the order is handed over: the delivery country, else the store's.
   const paymentCountry = paymentCountryOf(delivery.fulfilment, delivery.address?.countryCode, pricing.storeCountryCode);
   const abroad = paymentCountry !== null && paymentCountry !== DELIVERY_HIERARCHY_COUNTRY;
   // A market's own currency may rule a gateway out (`chargeCurrencies`, MARKETS-DESIGN step 6).
   const foreignCurrency = quote.currencyCode !== projection.money.shopCurrencyCode;
+  // Apps narrow and present the methods submit accepts (read only when an
+  // app adjusts them, or when a delivery abroad may rule a method out based
+  // on the configured provider's country coverage).
+  const paymentProviders = input.paymentProviders ?? BUILT_IN_PAYMENT_PROVIDERS;
+  const productPolicyById = new Map<string, string | null | undefined>(
+    projection.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
+  );
+  const readsPaymentMethods = apps.points.has("checkout.payment_methods")
+    || abroad
+    || foreignCurrency
+    || checkoutSettings.codDepositEnabled;
+  const enabledMethods = readsPaymentMethods
+    ? (await getActivePaymentMethods(db, input.credentialEncryptionKey, paymentProviders)).enabledMethods
+    : [];
+  // The deposit basis is read only for an order that can pay cash on
+  // delivery: an order that cannot never carries deposit terms, so a
+  // pricing inconsistency in the deposit policy must not fail its quote.
+  const codDepositApplies = manualCodDepositApplies({
+    codDepositEnabled: checkoutSettings.codDepositEnabled === true,
+    allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
+    giftCardsApplied: false,
+    codEnabled: enabledMethods.includes("cod"),
+    codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+  });
+  const qualifyingMerchandise = resolveCodDepositQualifyingMerchandiseWhenApplicable(
+    codDepositApplies,
+    {
+      quoteLines: quote.lines,
+      cartItems: projection.items,
+      productPolicyById,
+      globalDefaultProductPolicy: checkoutSettings.codDepositDefaultProductPolicy,
+    },
+  );
+  const manualDeposit = resolveManualCodDeposit(
+    checkoutSettings,
+    quote,
+    shopCurrency,
+    {
+      allowsCashOnDelivery: delivery.fulfilment.allowsCashOnDelivery,
+      giftCardsApplied: false,
+    },
+    paymentProviders,
+    qualifyingMerchandise,
+  );
   let payment: { methods: Array<{ methodId: string; name: string }>; changed: boolean } | null = null;
-  if (apps.points.has("checkout.payment_methods") || abroad || foreignCurrency || checkoutSettings.codDepositEnabled) {
-    const enabled = (await getActivePaymentMethods(db, input.credentialEncryptionKey, paymentProviders)).enabledMethods;
+  if (readsPaymentMethods) {
+    const enabled = enabledMethods;
     const allowed = resolveCartPaymentMethods(
       manualDeposit.error ? enabled.filter((method) => method !== "cod") : enabled,
       delivery.fulfilment, paymentCountry, paymentProviders, quote.currencyCode,

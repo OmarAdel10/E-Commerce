@@ -22,6 +22,7 @@ import {
 import type { CreateStorefrontOrderInput, CreateStorefrontOrderResult } from "../modules/orders/types";
 import type { AtomicCheckoutAttempt } from "../modules/checkout/attempts";
 import type { PaymentProviders } from "../modules/payments/gateways/registry";
+import type { CheckoutAppFunctions } from "../modules/checkout/app-functions";
 
 export const TEST_MASTER_SECRET = "test-master-secret-for-gift-card-handles-0123456789";
 const TEST_CREDENTIAL_KEY = "test-credential-encryption-key-for-gift-cards-0123456789";
@@ -32,7 +33,13 @@ type Line = CreateStorefrontOrderInput["items"][number];
 export interface GiftCardCheckoutOptions {
     partialPaymentEnabled?: boolean;
     paymentProviders?: PaymentProviders;
-    codDeposit?: { amount: number; instructions: string };
+    /**
+     * The manual cash on delivery deposit: a fixed `amount` or a `percent` of
+     * the qualifying merchandise (the mode follows the value given).
+     */
+    codDeposit?: { amount?: number; percent?: number; instructions: string };
+    /** The apps the request asks (the same contract the API builds from the store's plugin registrations). */
+    apps?: CheckoutAppFunctions;
 }
 
 export const line = (productId: string, variantId: string, quantity: number, price: number, properties?: Line["properties"]): Line =>
@@ -161,14 +168,19 @@ export function createGiftCardCheckoutFixture(seedSql = ""): GiftCardCheckoutFix
                 orderCreatedNotificationEnabled: false,
                 metaPurchaseEnabled: false,
                 codDepositEnabled: options.codDeposit !== undefined,
-                codDepositMode: "fixed",
+                codDepositMode: options.codDeposit?.percent !== undefined ? "percentage" : "fixed",
                 codDepositAmount: options.codDeposit?.amount ?? 0,
-                codDepositPercent: 0,
+                codDepositPercent: options.codDeposit?.percent ?? 0,
                 codDepositInstructions: options.codDeposit?.instructions ?? "",
+                codDepositDefaultProductPolicy: "all",
+                codEnabled: true,
             }),
             authority.taxAuthority,
             { masterSecret: TEST_MASTER_SECRET },
-            options.paymentProviders ? { paymentProviders: options.paymentProviders } : undefined,
+            {
+                ...(options.paymentProviders ? { paymentProviders: options.paymentProviders } : {}),
+                ...(options.apps ? { apps: options.apps } : {}),
+            },
         );
         assertStorefrontGiftCardTenderReviewed(result.giftCardTender, data.expectedAmountDueMinor);
         return { data, attempt, result };

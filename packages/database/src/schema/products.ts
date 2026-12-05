@@ -90,12 +90,30 @@ export const products = sqliteTable(
         /** The product's shipping profile (0185); NULL is the default profile (`shp_default`). */
         shippingProfileId: text("shipping_profile_id")
             .references(() => shippingProfiles.id, { onDelete: "set null" }),
+        /**
+         * Manual COD deposit policy for this product.
+         * `inherit` = follow the global default product policy;
+         * `required` = require a manual COD deposit on this product;
+         * `exempt` = do not require a manual COD deposit on this product.
+         * Variants inherit their parent product's policy.
+         */
+        codDepositPolicy: text("cod_deposit_policy", {
+            enum: ["inherit", "required", "exempt"],
+        })
+            .notNull()
+            .default("inherit"),
     },
     (table) => [
         check("products_is_gift_card_check", sql`${table.isGiftCard} IN (0, 1)`),
         check(
             "products_customization_schema_check",
             sql`${table.customizationSchema} IS NULL OR (json_valid(${table.customizationSchema}) AND length(${table.customizationSchema}) <= 4096)`,
+        ),
+        // The migration's own check (0191), named the same way: the policy is
+        // one of the three the merchant can pick.
+        check(
+            "products_cod_deposit_policy_check",
+            sql`${table.codDepositPolicy} IN ('inherit', 'required', 'exempt')`,
         ),
         uniqueIndex("products_slug_idx").on(table.slug),
         index("products_category_id_idx").on(table.categoryId),

@@ -1,4 +1,5 @@
 import { isEmailAddress } from "@scalius/shared/text-scan";
+import { MAX_MAJOR_AMOUNT } from "@scalius/shared/money";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { getCredentialEncryptionKey, requireEncryptionKey } from "../../../utils/encryption-key";
 import {
@@ -49,7 +50,7 @@ import {
     type SettingsDocumentWriteRequest,
     settingsMirror,
 } from "@scalius/core/settings-store";
-import { getCheckoutFlowSettingsDocument, saveCheckoutFlowSettingsDocument } from "@scalius/core/modules/checkout";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH, getCheckoutFlowSettingsDocument, saveCheckoutFlowSettingsDocument } from "@scalius/core/modules/checkout";
 
 import { buildClearNotificationProviderBlocksStatement } from "@scalius/core/modules/notifications";
 import {
@@ -318,14 +319,16 @@ const checkoutFlowSettingsSchema = z.object({
     requireFullBillingAddress: z.boolean(),
     /** Manual COD deposit: when enabled, COD buyers pay a deposit offline before fulfilment. */
     codDepositEnabled: z.boolean(),
-    /** "fixed" = `codDepositAmount` in major units; "percentage" = `codDepositPercent` of the order total. */
+    /** "fixed" = `codDepositAmount` in major units; "percentage" = `codDepositPercent` of the qualifying merchandise after discounts (shipping excluded). */
     codDepositMode: z.enum(["fixed", "percentage"]),
     /** Fixed-mode deposit amount in major units. */
-    codDepositAmount: z.number().min(0),
-    /** Percentage-mode deposit: whole percent 0-99 of the order total (0 means no deposit). */
+    codDepositAmount: z.number().min(0).max(MAX_MAJOR_AMOUNT),
+    /** Percentage-mode deposit: whole percent 0-99 of the qualifying merchandise after discounts (shipping excluded). */
     codDepositPercent: z.number().min(0).max(99),
     /** Merchant-authored payment instructions shown to the buyer; snapshotted at order placement. */
-    codDepositInstructions: z.string(),
+    codDepositInstructions: z.string().max(COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH, `Use ${COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH} characters or fewer.`),
+    /** Global default product policy: `all` = every product requires a deposit when enabled; `selected` = only products with `codDepositPolicy = "required"`. Omit to keep. */
+    codDepositDefaultProductPolicy: z.enum(["all", "selected"]),
     revision: z.number().int().nonnegative(),
 });
 
@@ -368,6 +371,8 @@ const saveCheckoutFlowSchema = checkoutFlowSettingsSchema
         codDepositPercent: checkoutFlowSettingsSchema.shape.codDepositPercent.optional(),
         /** Omitted: keep the saved choice. */
         codDepositInstructions: checkoutFlowSettingsSchema.shape.codDepositInstructions.optional(),
+        /** Omitted: keep the saved choice. */
+        codDepositDefaultProductPolicy: checkoutFlowSettingsSchema.shape.codDepositDefaultProductPolicy.optional(),
         expectedRevision: z.number().int().nonnegative(),
     })
     .strict();

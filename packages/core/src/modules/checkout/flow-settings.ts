@@ -1,10 +1,14 @@
 import type { Database } from "@scalius/database/client";
 import { ValidationError } from "@scalius/core/errors";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 
 import type { PaymentProviders } from "../payments";
 import { getCheckoutFlowValidationIssues } from "./flow";
 import { type AutoFulfilMode, checkoutDocument, type CheckoutFlowSettings, type CheckoutMode, toStoreMinor } from "../settings";
 import { readStoreCurrency } from "../markets";
+
+/** The buyer-facing deposit instructions are snapshotted on every payment plan, so their size is bounded. */
+export { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH };
 
 export interface CheckoutFlowSettingsDocument extends CheckoutFlowSettings {
     /** 0 until the first save. */
@@ -30,6 +34,8 @@ export interface SaveCheckoutFlowSettingsInput {
     codDepositPercent?: number;
     /** Omitted = keep the saved choice. */
     codDepositInstructions?: string;
+    /** Omitted = keep the saved choice. */
+    codDepositDefaultProductPolicy?: "all" | "selected";
     expectedRevision: number;
     availablePaymentMethods: readonly string[];
     /** The request's gateways, for app gateways' amount limits. */
@@ -55,6 +61,12 @@ export async function saveCheckoutFlowSettingsDocument(
     }
     if (input.codDepositPercent !== undefined && (!Number.isInteger(input.codDepositPercent) || input.codDepositPercent < 0 || input.codDepositPercent > 99)) {
         throw new ValidationError("Cash on delivery deposit percentage must be a whole number between 0 and 99.");
+    }
+    if (input.codDepositDefaultProductPolicy !== undefined && input.codDepositDefaultProductPolicy !== "all" && input.codDepositDefaultProductPolicy !== "selected") {
+        throw new ValidationError("Cash on delivery deposit default product policy must be all or selected.");
+    }
+    if (input.codDepositInstructions !== undefined && input.codDepositInstructions.length > COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH) {
+        throw new ValidationError(`Cash on delivery deposit instructions must be ${COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH} characters or fewer.`);
     }
 
     const storeCurrency = await readStoreCurrency(db);
@@ -96,6 +108,7 @@ export async function saveCheckoutFlowSettingsDocument(
         ...(input.codDepositAmount === undefined ? {} : { codDepositAmount: input.codDepositAmount }),
         ...(input.codDepositPercent === undefined ? {} : { codDepositPercent: input.codDepositPercent }),
         ...(input.codDepositInstructions === undefined ? {} : { codDepositInstructions: input.codDepositInstructions }),
+        ...(input.codDepositDefaultProductPolicy === undefined ? {} : { codDepositDefaultProductPolicy: input.codDepositDefaultProductPolicy }),
     }, {}, { expectedRevision: input.expectedRevision });
     return { ...value, revision };
 }

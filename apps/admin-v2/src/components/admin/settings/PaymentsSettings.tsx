@@ -13,6 +13,7 @@ import {
   putApiV1AdminSettingsCheckoutFlow,
 } from "@scalius/api-client/sdk";
 import { getStripeCredentialEnvironment } from "@scalius/shared/payment-gateway-environment";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 import { cn } from "@scalius/shared/utils";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -124,6 +125,7 @@ export function useCheckoutFlowForm(isValid: (draft: CheckoutFlow) => boolean, l
           codDepositMode: draft.codDepositMode,
           ...checkoutDepositAmountsForSave(draft),
           codDepositInstructions: draft.codDepositInstructions,
+          codDepositDefaultProductPolicy: draft.codDepositDefaultProductPolicy,
           expectedRevision,
         },
       })),
@@ -900,8 +902,32 @@ function PaymentOptionsFields() {
                 value={values.codDepositInstructions ?? ""}
                 disabled={!canEdit}
                 rows={3}
+                maxLength={COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH}
                 onChange={(event) => setValue("codDepositInstructions", event.target.value)}
               />
+            </SettingsField>
+            <SettingsField id="cod-deposit-default-product-policy" label={t("codDepositDefaultProductPolicy")} help={t("codDepositDefaultProductPolicyHelp")}>
+              <RadioGroup
+                aria-labelledby="cod-deposit-default-product-policy-field-label"
+                value={values.codDepositDefaultProductPolicy ?? "all"}
+                disabled={!canEdit}
+                onValueChange={(policy) => setValue("codDepositDefaultProductPolicy", policy as "all" | "selected")}
+              >
+                <label key="all" className="flex items-start gap-2 py-1 text-body">
+                  <span className="flex h-lh items-center"><RadioGroupItem value="all" aria-label={t("codDepositDefaultProductPolicyAll")}/></span>
+                  <span>
+                    <span className="block font-medium">{t("codDepositDefaultProductPolicyAll")}</span>
+                    <span className="block text-muted-foreground">{t("codDepositDefaultProductPolicyAllHelp")}</span>
+                  </span>
+                </label>
+                <label key="selected" className="flex items-start gap-2 py-1 text-body">
+                  <span className="flex h-lh items-center"><RadioGroupItem value="selected" aria-label={t("codDepositDefaultProductPolicySelected")}/></span>
+                  <span>
+                    <span className="block font-medium">{t("codDepositDefaultProductPolicySelected")}</span>
+                    <span className="block text-muted-foreground">{t("codDepositDefaultProductPolicySelectedHelp")}</span>
+                  </span>
+                </label>
+              </RadioGroup>
             </SettingsField>
           </>
         )}

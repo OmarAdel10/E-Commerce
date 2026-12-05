@@ -1,7 +1,7 @@
 import { AppError } from "@scalius/core/errors";
 import type { TaxQuote } from "@scalius/core/modules/tax/browser";
 import type { StorefrontOrderShippingMethodSnapshot } from "../orders/browser";
-import type { ManualCodDepositTerms } from "@scalius/shared/checkout-payment";
+import { manualCodDepositFingerprintIdentity, type ManualCodDepositTerms } from "@scalius/shared/checkout-payment";
 
 function encodeBase64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -39,9 +39,7 @@ export async function buildStorefrontCheckoutQuoteFingerprint(
     taxMinor: quote.taxMinor,
     totalMinor: quote.totalMinor,
     ...(manualCodDeposit ? {
-      manualCodDeposit: [
-        manualCodDeposit.depositMinor, manualCodDeposit.balanceMinor, manualCodDeposit.percent, manualCodDeposit.instructions,
-      ],
+      manualCodDeposit: manualCodDepositFingerprintIdentity(manualCodDeposit),
     } : {}),
     shippingMethod: shippingMethod
       ? [

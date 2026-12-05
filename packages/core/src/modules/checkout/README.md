@@ -10,6 +10,7 @@ Public entries: `index.ts` (the server API) and `browser.ts` (the quote fingerpr
 |------|---------|---------|
 | `cart-validation.ts` | `validateStorefrontCartItems()`, `presentStorefrontCartValidation()` | Batched buyer-cart freshness: products, SKUs, stock and server prices |
 | `prepare.ts` | `createStorefrontOrder()`, `validateStorefrontDeliveryPreflight()`, `presentStorefrontDeliveryPreflight()` | Server-priced order payload, delivery preflight, checkout-policy snapshots |
+| `manual-cod-deposit.ts` | `resolveManualCodDeposit()`, `resolveCodDepositQualifyingMerchandiseWhenApplicable()`, `resolveProductDepositPolicy()` | The manual COD deposit terms and the qualifying merchandise basis |
 | `authority.ts` | `loadStorefrontCheckoutAuthority()` | One read of everything a checkout is priced and validated against, with its revision |
 | `policy.ts` | `assertStorefrontCheckoutPolicy()`, `assertGuestStorefrontCheckoutPolicy()` | Merchant checkout policy (guests, countries, methods) |
 | `flow.ts` | `isCheckoutGatewayUsableForFlow()`, `getCheckoutFlowValidationIssues()` | Which payment methods a checkout mode and advance payment allow |
@@ -230,7 +231,7 @@ staff get a push when it opens and the app page lists open circuits.
   destination adds its admin area and postal code. No zone means no
   delivery rate (`delivery_rate_unavailable`), never a wrong fee. A payment
   method that does not serve the delivery country (cash on delivery:
-  Bangladesh) is refused with `payment_method_unavailable`.
+  Bangladesh and Egypt) is refused with `payment_method_unavailable`.
   The order insert writes the snapshot (`orderShippingAddressInsertColumns()`
   leaves absent values out, so no extra bound parameter). No address-book
   write: trigger `orders_seed_customer_address` gives a new guest record its

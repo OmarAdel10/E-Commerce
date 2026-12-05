@@ -3,13 +3,17 @@ import { toast } from "~/lib/toast";
 import { mediaImageUrl } from "@scalius/shared/media-variants";
 import { cn } from "@scalius/shared/utils";
 import { ProductStatusBadge } from "./ProductStatusBadge";
+import { depositPolicyLabel } from "./deposit-policy-label";
 import type { ColumnDef } from "~/components/admin/data-table/table-config";
 import { localeWidth } from "~/components/admin/data-table/column-layout";
 import type { ExtraAction } from "~/components/admin/data-table/DataTableRowActions";
 import { ResourceRowLink } from "~/components/admin/resource/ResourceListPage";
 import { sortHeader } from "~/components/admin/resource/columns";
 import { translate } from "~/i18n";
-import { productMessages, type ProductMessageKey } from "~/i18n/products";
+import {
+  productListDepositPolicyMessages,
+  type ProductListDepositPolicyMessageKey,
+} from "~/i18n/product-list-deposit-policy";
 import { salesChannelNamesMessages } from "~/i18n/sales-channel-names";
 import type { ProductListItemDto } from "~/lib/api-query-options/products";
 import { priceRangeText } from "~/lib/price-range";
@@ -18,8 +22,8 @@ import { availableStockText } from "~/lib/stock-availability";
 export type ProductListItem = ProductListItemDto;
 
 // Cells render inside the page, which re-renders when the dashboard language changes.
-const t = (key: ProductMessageKey, vars?: Record<string, string | number>) =>
-  translate(productMessages, key, vars);
+const t = (key: ProductListDepositPolicyMessageKey, vars?: Record<string, string | number>) =>
+  translate(productListDepositPolicyMessages, key, vars);
 
 export function productShortcodeAction(slug: string): ExtraAction {
   return {
@@ -183,6 +187,17 @@ export function getProductColumns(opts: {
       cell: ({ row }) => <ChannelsText product={row.original} channels={opts.channels!} />,
       enableSorting: false,
     } satisfies ColumnDef<ProductListItem, unknown>] : []),
+    {
+      id: "codDepositPolicy",
+      header: t("columnDepositPolicy"),
+      meta: { minWidth: 120 },
+      cell: ({ row }) => (
+        <span className="block truncate text-muted-foreground text-caption">
+          {depositPolicyLabel(row.original.codDepositPolicy)}
+        </span>
+      ),
+      enableSorting: false,
+    },
     ...(opts.extra ?? []),
   ];
 }

@@ -564,6 +564,8 @@ export async function submitAgentStorefrontCheckout(
       codDepositAmount: authority.checkoutSettings.codDepositAmount,
       codDepositPercent: authority.checkoutSettings.codDepositPercent,
       codDepositInstructions: authority.checkoutSettings.codDepositInstructions,
+      codDepositDefaultProductPolicy: authority.checkoutSettings.codDepositDefaultProductPolicy,
+      codEnabled: authority.activePaymentMethods.enabledMethods.includes("cod"),
     }),
     authority.taxAuthority,
     {},
