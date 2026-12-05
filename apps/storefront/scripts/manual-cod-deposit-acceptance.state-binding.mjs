@@ -12,30 +12,44 @@
  * The proof therefore reads the operating system, without sending a single
  * request:
  *
- *   1. the process that listens on the API port must belong to a wrangler
- *      development process, and that process' --persist-to argument must
- *      resolve to the claimed directory (relative values resolve against the
+ *   1. the process that listens on the API port must run the workerd
+ *      executable that the installed wrangler ships, and one of its ancestors
+ *      must be a wrangler development process whose --persist-to argument
+ *      resolves to the claimed directory (relative values resolve against the
  *      working directory of the wrangler process, which is what wrangler itself
  *      does);
  *   2. that wrangler process tree must hold state files open inside the
  *      claimed directory, so the running worker really uses that state and not
  *      only a command line that claims it.
  *
- * Identity rule for step 1: a process only counts as wrangler when it runs
- * node and the script node executes is, after every symlink is resolved, an
- * entry script of the wrangler package that is installed in this workspace.
- * The script is read from the command line the way node reads it, because
- * node accepts options before the script path - the wrangler child process
- * for example is started as "node --no-warnings wrangler-dist/cli.js dev" -
- * and an argument that merely carries the path of an entry script proves
- * nothing. The entry scripts are derived from that package' own manifest (its
- * main field and its bin entries) and are resolved through node's own
- * resolver, so the proof follows the pnpm store layout instead of a hardcoded
- * path. A command line that merely mentions "wrangler" - a script of the same
- * name somewhere else, a copied file, a fake server - proves nothing and is
- * refused. When the script entry point cannot be established - an unknown
- * node option, a command line that only evaluates code - the proof refuses
- * instead of guessing.
+ * Identity rule for step 1: the command line of a process is not evidence.
+ * A process can rewrite the arguments the kernel reports for it - node writes
+ * its whole argument region when process.title is assigned - and a program
+ * that is started with a chosen command line reports that command line while
+ * it runs entirely different code. The proof therefore anchors the identity
+ * on the executable the kernel keeps for the process in /proc/<pid>/exe: a
+ * process cannot point that entry at another file, it can only run another
+ * file. The process that answers the API port must therefore run the workerd
+ * executable of the installed wrangler, and the expected executables are
+ * derived from the manifests of the installed packages: wrangler depends on
+ * workerd, workerd depends on the platform packages, and the native binary
+ * lives inside the platform package.
+ *
+ * The command line of the wrangler process is then only corroboration: a
+ * process counts as wrangler when it runs node and the script node executes
+ * is, after every symlink is resolved, an entry script of the wrangler package
+ * that is installed in this workspace. The script is read from the command
+ * line the way node reads it, because node accepts options before the script
+ * path - the wrangler child process for example is started as "node
+ * --no-warnings wrangler-dist/cli.js dev" - and an argument that merely
+ * carries the path of an entry script proves nothing. The entry scripts are
+ * derived from that package' own manifest (its main field and its bin
+ * entries) and are resolved through node's own resolver, so the proof follows
+ * the pnpm store layout instead of a hardcoded path. A command line that
+ * merely mentions "wrangler" - a script of the same name somewhere else, a
+ * copied file, a fake server - proves nothing and is refused. When the script
+ * entry point cannot be established - an unknown node option, a command line
+ * that only evaluates code - the proof refuses instead of guessing.
  *
  * The listening process is usually the workerd child of the wrangler process,
  * so the ancestors of the listener are searched for the wrangler process
@@ -44,18 +58,29 @@
  * proof refuses: the working directory of the bootstrap process is never used
  * as a substitute.
  *
+ * What this proof does and does not cover: it refuses a process that merely
+ * claims to be wrangler, whether it names an entry script in an argument,
+ * rewrites its process title, or reports a command line that was chosen when
+ * it was started. It does not refuse a hostile process of the same user that
+ * runs the genuine workerd executable, or that writes the state files
+ * directly: no check inside the operating system can tell those apart from
+ * the real stack, and closing that gap needs a trust boundary outside this
+ * process - a different user, a container, or a supervisor the same user
+ * cannot influence.
+ *
  * Both signals have to agree with the claimed directory. Anything else - no
  * listener, another state directory, a process that is not wrangler, an
  * ambiguous port - is refused.
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 const requireFromHere = createRequire(import.meta.url);
 let cachedWranglerEntryScripts = null;
+let cachedWorkerdExecutables = null;
 
 /** Run a command and collect its output without ever throwing on a non-zero exit. */
 function runCommand(command, args) {
@@ -128,15 +153,12 @@ function readProcessArguments(pid) {
 }
 
 /**
- * The entry scripts of the wrangler package installed in this workspace.
+ * The manifest of the wrangler package installed in this workspace.
  *
- * They are derived from the package manifest itself (its main field and its
- * bin entries) and resolved through node's own resolver, so the pnpm store
- * layout is followed instead of a hardcoded path.
+ * It is resolved through node's own resolver, so the pnpm store layout is
+ * followed instead of a hardcoded path.
  */
-function wranglerEntryScripts() {
-  if (cachedWranglerEntryScripts) return cachedWranglerEntryScripts;
-
+function wranglerManifest() {
   let manifestPath;
   try {
     manifestPath = requireFromHere.resolve("wrangler/package.json");
@@ -147,15 +169,26 @@ function wranglerEntryScripts() {
     );
   }
 
-  let manifest;
   try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    return { manifestPath, manifest: JSON.parse(readFileSync(manifestPath, "utf8")) };
   } catch {
     throw new Error(
       `Refusing to run: the manifest of the installed wrangler package could not be read: ${manifestPath}.`,
     );
   }
+}
 
+/**
+ * The entry scripts of the wrangler package installed in this workspace.
+ *
+ * They are derived from the package manifest itself (its main field and its
+ * bin entries) and resolved through node's own resolver, so the pnpm store
+ * layout is followed instead of a hardcoded path.
+ */
+function wranglerEntryScripts() {
+  if (cachedWranglerEntryScripts) return cachedWranglerEntryScripts;
+
+  const { manifestPath, manifest } = wranglerManifest();
   const packageRoot = dirname(manifestPath);
   const candidates = [];
   if (typeof manifest.main === "string") candidates.push(manifest.main);
@@ -174,6 +207,67 @@ function wranglerEntryScripts() {
     ...new Set(candidates.map((candidate) => canonicalPath(resolve(packageRoot, candidate)))),
   ];
   return cachedWranglerEntryScripts;
+}
+
+/**
+ * The workerd executables that the installed wrangler ships.
+ *
+ * The local API is answered by a workerd process, and the kernel keeps the
+ * executable of a running process in /proc/<pid>/exe: a process cannot point
+ * that entry at another file, it can only run another file. The expected
+ * executables are derived from the manifests of the installed packages -
+ * wrangler depends on workerd, workerd depends on the platform packages, and
+ * the native binary lives inside the platform package.
+ */
+export function installedWorkerdExecutables() {
+  if (cachedWorkerdExecutables) return cachedWorkerdExecutables;
+
+  const { manifestPath: wranglerManifestPath } = wranglerManifest();
+  const requireFromWrangler = createRequire(wranglerManifestPath);
+  let workerdManifestPath;
+  try {
+    workerdManifestPath = requireFromWrangler.resolve("workerd/package.json");
+  } catch {
+    throw new Error(
+      `Refusing to run: the workerd package that the installed wrangler depends on could not be resolved from ` +
+      `${wranglerManifestPath}; install the workspace dependencies before proving which process serves the API port.`,
+    );
+  }
+
+  let workerdManifest;
+  try {
+    workerdManifest = JSON.parse(readFileSync(workerdManifestPath, "utf8"));
+  } catch {
+    throw new Error(
+      `Refusing to run: the manifest of the workerd package could not be read: ${workerdManifestPath}.`,
+    );
+  }
+
+  const requireFromWorkerd = createRequire(workerdManifestPath);
+  const executableName = process.platform === "win32" ? "workerd.exe" : "workerd";
+  const executables = [];
+  for (const packageName of Object.keys(workerdManifest.optionalDependencies ?? {})) {
+    let platformManifestPath;
+    try {
+      platformManifestPath = requireFromWorkerd.resolve(`${packageName}/package.json`);
+    } catch {
+      // the package of another operating system
+      continue;
+    }
+    const candidate = join(dirname(platformManifestPath), "bin", executableName);
+    if (!existsSync(candidate)) continue;
+    executables.push(canonicalPath(candidate));
+  }
+
+  if (executables.length === 0) {
+    throw new Error(
+      `Refusing to run: no workerd executable of the installed wrangler could be resolved from ` +
+      `${workerdManifestPath}; reinstall the workspace dependencies before proving which process serves the API port.`,
+    );
+  }
+
+  cachedWorkerdExecutables = [...new Set(executables)];
+  return cachedWorkerdExecutables;
 }
 
 /** The executable of a process, or null when the operating system hides it. */
@@ -419,7 +513,19 @@ export function assertAcceptanceApiStateBinding({ apiUrl, stateDir }) {
   }
 
   const table = readProcessTable();
-  const bindings = listenerPids.map((pid) => findBindingAncestor(ancestorChain(pid, table)));
+  const workerdExecutables = installedWorkerdExecutables();
+  const trustedListenerPids = listenerPids.filter((pid) => {
+    const executable = readProcessExecutable(pid);
+    return executable !== null && workerdExecutables.includes(canonicalPath(executable));
+  });
+  if (trustedListenerPids.length === 0) {
+    throw new Error(
+      `Refusing to run: the process that answers port ${port} does not run the workerd executable that the installed ` +
+      "wrangler ships, so it is not a wrangler development process and its state directory cannot be proven.",
+    );
+  }
+
+  const bindings = trustedListenerPids.map((pid) => findBindingAncestor(ancestorChain(pid, table)));
   if (bindings.some((binding) => binding === null)) {
     throw new Error(
       `Refusing to run: the local API on port ${port} is not served by the installed wrangler development process, ` +

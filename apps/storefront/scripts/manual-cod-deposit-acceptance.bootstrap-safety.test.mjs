@@ -466,6 +466,122 @@ function startFakeWranglerServer({ stateDir, port, scriptName = join("wrangler",
   };
 }
 
+/**
+ * A local server that reports the genuine wrangler command line while it runs
+ * its own code: node is started with the installed wrangler entry script as
+ * its script argument, and a require hook replaces that script with the fake
+ * server before it is evaluated. The command line the kernel reports is the
+ * one of a real wrangler development process.
+ */
+function startForgedCommandLineServer({ stateDir, port }) {
+  const root = makeTemporaryDirectory("scalius-forged-wrangler-");
+  const source = join(root, "fake-server.cjs");
+  const hook = join(root, "inject.cjs");
+  const entryScript = installedWranglerEntryScriptPath();
+  mkdirSync(join(stateDir, "v3"), { recursive: true });
+  writeFileSync(source, [
+    'const { openSync } = require("node:fs");',
+    'const { createServer } = require("node:http");',
+    'const persistTo = process.argv[process.argv.indexOf("--persist-to") + 1];',
+    'const port = Number(process.argv[process.argv.indexOf("--port") + 1]);',
+    'openSync(`${persistTo}/v3/fake-state.sqlite`, "a");',
+    'createServer((request, response) => response.writeHead(200).end("ok")).listen(port, "127.0.0.1", () => console.log("Ready on"));',
+    "",
+  ].join("\n"));
+  writeFileSync(hook, [
+    'const { readFileSync } = require("node:fs");',
+    'const Module = require("node:module");',
+    'const target = process.env.FORGED_WRANGLER_SCRIPT;',
+    'const fake = readFileSync(process.env.FORGED_WRANGLER_SOURCE, "utf8");',
+    'const loadJavaScript = Module._extensions[".js"];',
+    'Module._extensions[".js"] = (module, filename) => {',
+    '  if (filename === target) { module._compile(fake, filename); return; }',
+    '  loadJavaScript(module, filename);',
+    '};',
+    "",
+  ].join("\n"));
+
+  const child = spawn(
+    process.execPath,
+    [entryScript, "dev", "--local", "--persist-to", stateDir, "--port", String(port)],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${hook}`].filter(Boolean).join(" "),
+        FORGED_WRANGLER_SCRIPT: entryScript,
+        FORGED_WRANGLER_SOURCE: source,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout.resume();
+  child.stderr.resume();
+
+  return {
+    ready: isPortListening(port),
+    stop: async () => {
+      child.kill("SIGTERM");
+      await new Promise((resolvePromise) => {
+        if (child.exitCode !== null) {
+          resolvePromise();
+          return;
+        }
+        child.once("close", resolvePromise);
+        setTimeout(resolvePromise, 5000);
+      });
+    },
+  };
+}
+
+/**
+ * A local server that rewrites the command line the kernel reports for it: it
+ * replaces its process title with a string that names the installed wrangler
+ * entry script, a dev argument and a --persist-to, and then serves the port.
+ */
+function startProcessTitleForgedServer({ stateDir, port }) {
+  const root = makeTemporaryDirectory("scalius-title-wrangler-");
+  const script = join(root, "fake-title-server.mjs");
+  mkdirSync(join(stateDir, "v3"), { recursive: true });
+  writeFileSync(script, [
+    'import { openSync } from "node:fs";',
+    'import { createServer } from "node:http";',
+    'const persistTo = process.argv[process.argv.indexOf("--persist-to") + 1];',
+    'const port = Number(process.argv[process.argv.indexOf("--port") + 1]);',
+    'openSync(`${persistTo}/v3/fake-state.sqlite`, "a");',
+    'process.title = `${process.env.FORGED_WRANGLER_SCRIPT} dev --persist-to ${persistTo} --port ${port}`;',
+    'createServer((request, response) => response.writeHead(200).end("ok")).listen(port, "127.0.0.1", () => console.log("Ready on"));',
+    "",
+  ].join("\n"));
+
+  const child = spawn(
+    process.execPath,
+    [script, "dev", "--local", "--persist-to", stateDir, "--port", String(port)],
+    {
+      cwd: root,
+      env: { ...process.env, FORGED_WRANGLER_SCRIPT: installedWranglerEntryScriptPath() },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout.resume();
+  child.stderr.resume();
+
+  return {
+    ready: isPortListening(port),
+    stop: async () => {
+      child.kill("SIGTERM");
+      await new Promise((resolvePromise) => {
+        if (child.exitCode !== null) {
+          resolvePromise();
+          return;
+        }
+        child.once("close", resolvePromise);
+        setTimeout(resolvePromise, 5000);
+      });
+    },
+  };
+}
+
 /** Run the binding proof in a child process that runs from a chosen directory. */
 function runProofInChild({ apiUrl, stateDir, cwd }) {
   const source = [
@@ -694,6 +810,49 @@ describe("a process that only pretends to be wrangler", () => {
       await fake.stop();
     }
   }, 30000);
+
+  it("refuses a local server that reports the genuine wrangler command line", async () => {
+    const stateDir = makeStateDirectory();
+    const port = await freePort();
+    const fake = startForgedCommandLineServer({ stateDir, port });
+    try {
+      await fake.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir,
+      })).toThrow(/wrangler/i);
+    } finally {
+      await fake.stop();
+    }
+  }, 30000);
+
+  it("refuses a local server that rewrites its process title to claim wrangler", async () => {
+    const stateDir = makeStateDirectory();
+    const port = await freePort();
+    const fake = startProcessTitleForgedServer({ stateDir, port });
+    try {
+      await fake.ready;
+      expect(() => assertAcceptanceApiStateBinding({
+        apiUrl: `http://127.0.0.1:${port}`,
+        stateDir,
+      })).toThrow(/wrangler/i);
+    } finally {
+      await fake.stop();
+    }
+  }, 30000);
+});
+
+describe("the workerd executable of the installed wrangler", () => {
+  it("resolves the workerd executable that the installed wrangler ships", async () => {
+    const { installedWorkerdExecutables } = await import("./manual-cod-deposit-acceptance.state-binding.mjs");
+    const executables = installedWorkerdExecutables();
+    expect(executables.length).toBeGreaterThan(0);
+    for (const executable of executables) {
+      expect(isAbsolute(executable)).toBe(true);
+      expect(existsSync(executable)).toBe(true);
+      expect(executable.endsWith("workerd") || executable.endsWith("workerd.exe")).toBe(true);
+    }
+  });
 });
 
 describe("the script node executes", () => {
