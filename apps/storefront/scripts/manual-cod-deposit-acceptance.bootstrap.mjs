@@ -384,19 +384,22 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
     if (!response.ok) {
       throw new Error(`admin ${method} ${fullPath} failed: ${response.status} ${text}`);
     }
-    if (data === null || typeof data !== "object") {
+    if (data === null || typeof data !== "object" || Array.isArray(data)) {
       throw new Error(`admin ${method} ${fullPath} returned non-object response`);
     }
-    const unwrapped = data.data !== undefined ? data.data : data;
-    if (unwrapped === null || typeof unwrapped !== "object") {
-      throw new Error(`admin ${method} ${fullPath} returned invalid response structure`);
+    // Require standard success envelope: { success: true, data: { ... } }
+    if (data.success !== true) {
+      throw new Error(`admin ${method} ${fullPath} returned unsuccessful response: success=${data.success}`);
     }
-    // Require the orders array to exist and be an array
-    const ordersKey = Object.keys(unwrapped).find((k) => Array.isArray(unwrapped[k]));
-    if (!ordersKey) {
-      throw new Error(`admin ${method} ${fullPath} missing expected array property (e.g., "orders")`);
+    if (data.data === undefined || data.data === null || typeof data.data !== "object" || Array.isArray(data.data)) {
+      throw new Error(`admin ${method} ${fullPath} missing or invalid data object`);
     }
-    const items = unwrapped[ordersKey];
+    const unwrapped = data.data;
+    // Require orders array specifically
+    if (!Array.isArray(unwrapped.orders)) {
+      throw new Error(`admin ${method} ${fullPath} missing or invalid orders array`);
+    }
+    const items = unwrapped.orders;
     allItems.push(...items);
 
     if (predicate) {
@@ -407,7 +410,7 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
 
     // Require pageInfo object
     const pageInfo = unwrapped.pageInfo;
-    if (!pageInfo || typeof pageInfo !== "object") {
+    if (!pageInfo || typeof pageInfo !== "object" || Array.isArray(pageInfo)) {
       throw new Error(`admin ${method} ${fullPath} missing or invalid pageInfo`);
     }
     // Require hasNextPage to be a boolean
