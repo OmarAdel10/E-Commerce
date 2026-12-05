@@ -193,11 +193,17 @@ needs the explicit `SCALIUS_EGYPT_ACCEPTANCE=1` opt-in, a local API and
 dashboard URL, and a `SCALIUS_WRANGLER_STATE` that names a wrangler state
 directory outside the repository; the repository's own `.wrangler/state` is
 refused. The named directory is not taken on trust: the bootstrap proves that
-the process answering on the API port is a wrangler development process whose
-`--persist-to` is that very directory and that holds state files open inside
-it. Start the stack against the same directory first (`pnpm dev --state
-/tmp/scalius-egypt-state`) and pass the same path to the bootstrap
-(`SCALIUS_EGYPT_ACCEPTANCE=1 SCALIUS_WRANGLER_STATE=/tmp/scalius-egypt-state
+the process answering on the API port belongs to the wrangler development
+process of this workspace - the process must run node and must name, with every
+symlink resolved, an entry script of the installed wrangler package, so a
+command line that merely mentions wrangler proves nothing - whose `--persist-to`
+is that very directory and that holds state files open inside it. A relative
+`--persist-to` is resolved against the working directory of the wrangler
+process; when that working directory cannot be read the bootstrap refuses
+instead of falling back to its own. Start the stack against the same directory
+first (`pnpm dev --state /tmp/scalius-egypt-state`) and pass the same path to
+the bootstrap (`SCALIUS_EGYPT_ACCEPTANCE=1
+SCALIUS_WRANGLER_STATE=/tmp/scalius-egypt-state
 pnpm test:browser:manual-cod-deposit-acceptance:bootstrap`); a normal
 development stack is refused.
 
@@ -379,7 +385,7 @@ The fingerprint binds a reviewed quote to the terms it was priced with. It cover
 
 | Requirement | Test file | Test name | Type | Actual assertions | Result |
 |---|---|---|---|---|---|
-| The bootstrap proves the running local API is bound to the claimed isolated state directory before it reads a credential or sends a request | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the binding cases of `manual-cod-deposit-acceptance.state-binding.mjs`: 6 tests) | Process (a real `wrangler dev` stack) | The proof reads the operating system, not the environment: the process that listens on the API port must be a wrangler development process, its `--persist-to` argument (resolved against the process working directory, the way wrangler itself resolves it) must canonicalize to the claimed directory, and that wrangler process tree must hold state files open inside the claimed directory. A stack bound to another directory is refused with the bound path in the message, a claim the running API does not use is refused with the claimed path in the message, a port nobody answers is refused, a local server that is not wrangler is refused, and a port answered by two wrangler stacks is refused as ambiguous. All three real stacks run `wrangler dev --local --persist-to <isolated directory>` on a free port | PASS |
+| The bootstrap proves the running local API is bound to the claimed isolated state directory before it reads a credential or sends a request | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the binding cases of `manual-cod-deposit-acceptance.state-binding.mjs`: 10 tests) | Process (a real `wrangler dev` stack) | The proof reads the operating system, not the environment: the process that listens on the API port must belong to the installed wrangler of this workspace - it must run node and name, with every symlink resolved, an entry script of the installed wrangler package, whose entry scripts are derived from that package' own manifest - its `--persist-to` argument (resolved against the working directory of the wrangler process, the way wrangler itself resolves it) must canonicalize to the claimed directory, and that wrangler process tree must hold state files open inside the claimed directory. A stack bound to another directory is refused with the bound path in the message, a claim the running API does not use is refused with the claimed path in the message, a port nobody answers is refused, a local server that is not wrangler is refused, a port answered by two wrangler stacks is refused as ambiguous, a local server that only pretends to be wrangler (a wrangler-looking command line plus an open file inside the claimed directory) is refused, a relative `--persist-to` is resolved against the working directory of the wrangler process and never against the working directory of the bootstrap, and a wrangler process whose working directory disappeared is refused with an actionable message instead of falling back. Five real stacks run `wrangler dev --local --persist-to <isolated directory>` on a free port, three with an absolute value and two with a relative one | PASS |
 | The state directory containment is separator aware and follows symlinks | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the containment cases: 11 tests) | Unit | A child is inside its parent and a sibling is outside; a directory named `..acceptance-state` is inside its parent (the old `relative()` check called it outside); a path that walks through `..` is resolved before the decision; absolute paths inside and outside are judged correctly; a symlink that points out of the parent is outside and a symlink that points into it is inside; `.` and `..` name the directory itself; the parent itself is inside; a sibling whose name merely starts with the parent name is outside | PASS |
 | The isolation gate cannot be bypassed | `apps/storefront/scripts/manual-cod-deposit-acceptance.bootstrap-safety.test.mjs` | (the mutation case: 1 test) | Process | A copy of the bootstrap whose `assertAcceptanceEnvironmentReady` call is replaced by a stub signs in (`POST /api/auth/sign-in/email`) before the gate refuses; the unmutated copy sends no request at all | PASS |
 
