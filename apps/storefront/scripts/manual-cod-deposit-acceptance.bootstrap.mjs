@@ -346,13 +346,71 @@ async function verifyPrerequisites() {
   console.log(`Run the suite with: pnpm test:browser:manual-cod-deposit-acceptance`);
 }
 
+/**
+ * Fetch all items from a cursor-paginated admin endpoint.
+ * Uses limit=100 and follows pageInfo.endCursor until hasNextPage is false.
+ * Short-circuits when the predicate returns true for any item.
+ * Pagination errors fail closed (throw).
+ */
+export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predicate, baseUrl } = {}) {
+  const allItems = [];
+  let after = undefined;
+  const apiBase = baseUrl ?? API;
+
+  while (true) {
+    const queryParams = new URLSearchParams({ limit: "100" });
+    if (after) queryParams.set("after", after);
+    const fullPath = `${path}?${queryParams.toString()}`;
+    const url = `${apiBase}${fullPath}`;
+
+    const cookieHeader = adminCookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
+    const response = await fetch(url, {
+      method,
+      headers: {
+        accept: "application/json",
+        "content-type": body !== undefined ? "application/json" : undefined,
+        cookie: cookieHeader,
+        origin: ADMIN_ORIGIN,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(120000),
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+    if (!response.ok) {
+      throw new Error(`admin ${method} ${fullPath} failed: ${response.status} ${text}`);
+    }
+    const unwrapped = data && typeof data === "object" && data.data !== undefined ? data.data : data;
+    const items = unwrapped[Object.keys(unwrapped).find((k) => Array.isArray(unwrapped[k]))] ?? [];
+    allItems.push(...items);
+
+    if (predicate) {
+      for (const item of items) {
+        if (predicate(item)) return { items: allItems, found: true, totalScanned: allItems.length };
+      }
+    }
+
+    const pageInfo = unwrapped.pageInfo;
+    if (!pageInfo?.hasNextPage) break;
+    if (!pageInfo?.endCursor) {
+      throw new Error(`Pagination incomplete: hasNextPage=true but no endCursor in response from ${url}`);
+    }
+    after = pageInfo.endCursor;
+  }
+
+  return { items: allItems, found: false, totalScanned: allItems.length };
+}
+
 /** The acceptance store must be empty: the script rewrites store settings. */
 async function assertTargetStoreIsEmpty() {
   const products = await adminJson("/api/v1/admin/products");
-  const orders = await adminJson("/api/v1/admin/orders");
+  const ordersResult = await fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+    predicate: (order) => order && order.status !== "cancelled",
+  });
   assertEmptyAcceptanceStore({
     products: products.products ?? [],
-    orders: orders.orders ?? [],
+    orders: ordersResult.items,
   });
 }
 
