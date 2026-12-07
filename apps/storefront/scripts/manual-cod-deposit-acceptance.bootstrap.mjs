@@ -377,12 +377,12 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
       signal: AbortSignal.timeout(120000),
     });
     const text = await response.text();
+    if (!response.ok) {
+      throw new Error(`admin ${method} ${fullPath} failed: ${response.status} ${text}`);
+    }
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch {
       throw new Error(`admin ${method} ${fullPath} returned invalid JSON: ${text.slice(0, 200)}`);
-    }
-    if (!response.ok) {
-      throw new Error(`admin ${method} ${fullPath} failed: ${response.status} ${text}`);
     }
     if (data === null || typeof data !== "object" || Array.isArray(data)) {
       throw new Error(`admin ${method} ${fullPath} returned non-object response`);
@@ -419,16 +419,17 @@ export async function fetchAllPaginatedAdmin(path, { method = "GET", body, predi
     }
     if (!pageInfo.hasNextPage) break;
 
-    // Require endCursor when hasNextPage is true
-    if (!pageInfo.endCursor) {
-      throw new Error(`Pagination incomplete: hasNextPage=true but no endCursor in response from ${url}`);
+    // Require endCursor to be a non-empty string when hasNextPage is true
+    const endCursor = pageInfo.endCursor;
+    if (typeof endCursor !== "string" || endCursor.length === 0) {
+      throw new Error(`admin ${method} ${fullPath} endCursor must be a non-empty string`);
     }
     // Detect cursor cycles
-    if (seenCursors.has(pageInfo.endCursor)) {
-      throw new Error(`Cursor cycle detected: repeated endCursor "${pageInfo.endCursor}" in response from ${url}`);
+    if (seenCursors.has(endCursor)) {
+      throw new Error(`Cursor cycle detected: repeated endCursor "${endCursor}" in response from ${url}`);
     }
-    seenCursors.add(pageInfo.endCursor);
-    after = pageInfo.endCursor;
+    seenCursors.add(endCursor);
+    after = endCursor;
   }
 
   return { items: allItems, found: false, totalScanned: allItems.length };
