@@ -634,10 +634,25 @@ describe("fetchAllPaginatedAdmin — cursor pagination and short-circuit", () =>
     const errorUrl = `http://127.0.0.1:${port}`;
 
     const { fetchAllPaginatedAdmin } = await import("./manual-cod-deposit-acceptance.bootstrap.mjs");
-    await expect(fetchAllPaginatedAdmin("/api/v1/admin/orders", {
-      predicate: (o) => o.status !== "cancelled",
-      baseUrl: errorUrl,
-    })).rejects.toThrow(/500/);
+    let error = null;
+    try {
+      await fetchAllPaginatedAdmin("/api/v1/admin/orders", {
+        predicate: (o) => o.status !== "cancelled",
+        baseUrl: errorUrl,
+      });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).not.toBeNull();
+    const msg = error.message;
+    // HTTP status
+    expect(msg).toContain("500");
+    // Raw response body
+    expect(msg).toContain("not valid json {{{");
+    // HTTP method
+    expect(msg).toContain("GET");
+    // Requested path
+    expect(msg).toContain("/api/v1/admin/orders");
 
     await new Promise((resolvePromise) => errorServer.close(resolvePromise));
   }, 10000);
