@@ -23,7 +23,7 @@ pnpm quality:storefront --base-url http://localhost:4322 --paths /,/cart    # au
 
 Install the browser once: `pnpm exec playwright install chromium`.
 
-Run `pnpm test:browser:manual-cod-deposit` for the checkout and receipt journey
+Run `pnpm test:browser:manual-cod-deposit-acceptance` for the checkout and receipt journey
 against the fixture API. Set `SCALIUS_BROWSER_CHANNEL=chrome` to use a locally
 installed Chrome instead of Playwright's Chromium.
 
