@@ -513,7 +513,7 @@ describe("PaymentCard manual COD deposit", () => {
     expect(markup).not.toContain("Configured deposit");
   });
 
-  it("renders percentage deposit where calculated amount is capped", () => {
+  it("renders percentage deposit where calculated amount equals actual due", () => {
     const client = new QueryClient();
     client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
     client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
@@ -524,16 +524,16 @@ describe("PaymentCard manual COD deposit", () => {
         kind: "manual",
         status: "pending",
         totalAmount: 350,
-        depositAmount: 30,
-        balanceDue: 320,
+        depositAmount: 60,
+        balanceDue: 290,
         paidAmount: 0,
         balanceDueDate: null,
         depositPaidAt: null,
         balancePaidAt: null,
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
-        codDepositAmountMinor: 15000,
-        percent: 50,
+        codDepositAmountMinor: 6000,
+        percent: 20,
         instructions: null,
         qualifyingMerchandiseMinor: 30000,
         qualifyingProductIds: ["p_mug"],
@@ -586,11 +586,13 @@ describe("PaymentCard manual COD deposit", () => {
       </QueryClientProvider>
     );
     expect(markup).toContain("Deposit percentage");
-    expect(markup).toContain("50%");
+    expect(markup).toContain("20%");
     expect(markup).toContain("Calculated before cap");
-    expect(markup).toContain("৳150.00");
+    expect(markup).toContain("৳60.00");
     expect(markup).toContain("Deposit due");
-    expect(markup).toContain("৳30.00");
+    expect(markup).toContain("৳60.00");
+    expect(markup).toContain("Qualifying merchandise");
+    expect(markup).toContain("Remaining balance on delivery");
     expect(markup).not.toContain("Configured deposit");
   });
 
@@ -687,15 +689,15 @@ describe("PaymentCard manual COD deposit", () => {
         kind: "manual",
         status: "pending",
         totalAmount: 350,
-        depositAmount: 30,
-        balanceDue: 320,
+        depositAmount: 300,
+        balanceDue: 50,
         paidAmount: 0,
         balanceDueDate: null,
         depositPaidAt: null,
         balancePaidAt: null,
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
-        codDepositAmountMinor: 10000,
+        codDepositAmountMinor: 40000,
         percent: null,
         instructions: null,
         qualifyingMerchandiseMinor: 30000,
@@ -749,9 +751,11 @@ describe("PaymentCard manual COD deposit", () => {
       </QueryClientProvider>
     );
     expect(markup).toContain("Configured deposit");
-    expect(markup).toContain("৳100.00");
+    expect(markup).toContain("৳400.00");
     expect(markup).toContain("Deposit due");
-    expect(markup).toContain("৳30.00");
+    expect(markup).toContain("৳300.00");
+    expect(markup).not.toContain("Calculated before cap");
+    expect(markup).not.toContain("Deposit percentage");
     expect(markup).not.toContain("Calculated before cap");
     expect(markup).not.toContain("Deposit percentage");
   });
