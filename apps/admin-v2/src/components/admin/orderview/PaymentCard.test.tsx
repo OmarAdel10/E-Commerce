@@ -771,15 +771,15 @@ describe("PaymentCard manual COD deposit", () => {
         kind: "manual",
         status: "pending",
         totalAmount: 350,
-        depositAmount: 30,
-        balanceDue: 320,
+        depositAmount: 300,
+        balanceDue: 50,
         paidAmount: 0,
         balanceDueDate: null,
         depositPaidAt: null,
         balancePaidAt: null,
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
-        codDepositAmountMinor: 10000,
+        codDepositAmountMinor: 40000,
         percent: null,
         instructions: null,
         qualifyingMerchandiseMinor: 30000,
@@ -832,12 +832,12 @@ describe("PaymentCard manual COD deposit", () => {
         </PermissionProvider>
       </QueryClientProvider>
     );
-    // Configured amount (before cap) is ৳100.00
+    // Configured amount (before cap) is ৳400.00
     expect(markup).toContain("Configured deposit");
-    expect(markup).toContain("৳100.00");
-    // Actual deposit due is ৳30.00 (different from configured)
+    expect(markup).toContain("৳400.00");
+    // Actual deposit due is ৳300.00 (different from configured, capped at qualifying)
     expect(markup).toContain("Deposit due");
-    expect(markup).toContain("৳30.00");
+    expect(markup).toContain("৳300.00");
     // Verify the two amounts are distinct in the markup
     const configuredIndex = markup.indexOf("Configured deposit");
     const dueIndex = markup.indexOf("Deposit due");
