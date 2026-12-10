@@ -23161,6 +23161,10 @@ export type PostApiV1OrdersTaxQuoteResponses = {
             manualCodDeposit: {
                 depositMinor: number;
                 balanceMinor: number;
+                /**
+                 * The merchant's deposit instructions as reviewed in this quote, or null when none were configured.
+                 */
+                instructions: string | null;
             } | null;
             amountDueMinor: number;
             amountDue: number;
@@ -60470,6 +60474,8 @@ export type GetApiV1AdminOrdersByIdPaymentsResponses = {
                 codDepositAmountMinor: number;
                 qualifyingMerchandiseMinor: number;
                 qualifyingProductIds: Array<string> | null;
+                percent: number | null;
+                instructions: string | null;
                 createdAt: string | number;
                 updatedAt: string | number;
             } | null;

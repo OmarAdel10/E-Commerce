@@ -185,7 +185,7 @@ describe("reviewed storefront manual COD deposit", () => {
 
       const firstQuote = await quote();
       expect(firstQuote.allowedPaymentMethods).toContain("cod");
-      expect(firstQuote.manualCodDeposit).toEqual({ depositMinor: 9900, balanceMinor: 26100 });
+      expect(firstQuote.manualCodDeposit).toMatchObject({ depositMinor: 9900, balanceMinor: 26100 });
       await checkoutDocument.write(fixture.db, { codDepositPercent: 40 });
       const stale = await post("/", { ...orderInput, expectedQuoteFingerprint: firstQuote.quoteFingerprint });
       const staleBody = await stale.json();
@@ -209,7 +209,7 @@ describe("reviewed storefront manual COD deposit", () => {
       `);
       const wholeTakaBalance = await quote();
       expect(wholeTakaBalance.allowedPaymentMethods).toContain("cod");
-      expect(wholeTakaBalance.manualCodDeposit).toEqual({ depositMinor: 5050, balanceMinor: 31000 });
+      expect(wholeTakaBalance.manualCodDeposit).toMatchObject({ depositMinor: 5050, balanceMinor: 31000 });
 
       fixture.sqlite.exec(`
         UPDATE markets SET price_increment_minor = 100 WHERE is_backup = 1;
@@ -218,7 +218,7 @@ describe("reviewed storefront manual COD deposit", () => {
       `);
       await checkoutDocument.write(fixture.db, { codDepositMode: "percentage" });
       const refreshedQuote = await quote();
-      expect(refreshedQuote.manualCodDeposit).toEqual({ depositMinor: 12000, balanceMinor: 24000 });
+      expect(refreshedQuote.manualCodDeposit).toMatchObject({ depositMinor: 12000, balanceMinor: 24000 });
       const placed = await post("/", { ...orderInput, expectedQuoteFingerprint: refreshedQuote.quoteFingerprint });
       const placedBody = await placed.json();
       expect(placed.status, JSON.stringify(placedBody)).toBe(201);

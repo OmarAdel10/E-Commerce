@@ -56,13 +56,13 @@ describe("agent storefront manual COD deposit", () => {
       expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
 
       const reviewed = await quoteAgentStorefrontCheckout(fixture.db, grantId, contextId, { customerPhone, cod: true });
-      expect(reviewed.manualCodDeposit).toEqual({ depositMinor: 10000, balanceMinor: 26000 });
+      expect(reviewed.manualCodDeposit).toMatchObject({ depositMinor: 10000, balanceMinor: 26000 });
       await checkoutDocument.write(fixture.db, { codDepositInstructions: "New transfer instructions" });
       await expect(submit(reviewed.quoteFingerprint)).rejects.toMatchObject({ code: "agent_storefront_checkout_quote_conflict" });
       expect(fixture.one("SELECT count(*) AS count FROM orders").count).toBe(0);
 
       const refreshed = await quoteAgentStorefrontCheckout(fixture.db, grantId, contextId, { customerPhone, cod: true });
-      expect(refreshed.manualCodDeposit).toEqual(reviewed.manualCodDeposit);
+      expect(refreshed.manualCodDeposit).toMatchObject({ depositMinor: 10000, balanceMinor: 26000 });
       const placed = await submit(refreshed.quoteFingerprint);
       expect(placed.response.paymentMethod).toBe("cod");
       expect(fixture.one("SELECT deposit_amount_minor, balance_due_minor, instructions FROM payment_plans")).toEqual({

@@ -4,6 +4,8 @@ import { allowsCashOnDelivery, type FulfillmentType } from "./fulfilment";
 export interface ManualCodDepositQuote {
   depositMinor: number;
   balanceMinor: number;
+  /** The merchant's deposit instructions as reviewed in the quote (may be null). */
+  instructions: string | null;
 }
 
 /**

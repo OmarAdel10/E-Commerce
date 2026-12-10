@@ -204,6 +204,10 @@ const paymentPlanSchema = z.object({
     qualifyingMerchandiseMinor: z.number(),
     /** The product ids that qualified for the deposit. */
     qualifyingProductIds: z.array(z.string()).nullable(),
+    /** The deposit percentage in percentage mode (1-99). */
+    percent: z.number().int().min(1).max(99).nullable(),
+    /** The merchant's deposit instructions as shown at checkout (snapshotted on the plan). */
+    instructions: z.string().nullable(),
     createdAt: z.union([z.string(), z.number()]),
     updatedAt: z.union([z.string(), z.number()]),
 }).nullable();

@@ -1096,7 +1096,7 @@ export async function quoteAgentStorefrontCheckout(
     totalMinor: quote.totalMinor,
     totalAmount: toAmount(quote.totalMinor),
     manualCodDeposit: offeredManualDeposit
-      ? { depositMinor: offeredManualDeposit.depositMinor, balanceMinor: offeredManualDeposit.balanceMinor }
+      ? { depositMinor: offeredManualDeposit.depositMinor, balanceMinor: offeredManualDeposit.balanceMinor, instructions: null }
       : null,
     items: projection.items.map((item) => ({
       productId: item.productId,

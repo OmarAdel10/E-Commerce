@@ -175,7 +175,7 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const app = appWithDb(fixture);
       const q = await quote(app, [{ ...MUG, quantity: 1 }]);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 31000 }); // 30000 + 6000 shipping - 5000
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 31000 }); // 30000 + 6000 shipping - 5000
     });
   });
 
@@ -238,7 +238,7 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const app = appWithDb(fixture);
       const q = await quote(app, [{ ...MUG, quantity: 1 }]);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 30000, balanceMinor: 6000 }); // capped at qualifying 30000, balance = shipping only
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 30000, balanceMinor: 6000 }); // capped at qualifying 30000, balance = shipping only
     });
   });
 
@@ -249,7 +249,7 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_mug'").run();
       const app = appWithDb(fixture);
       const q = await quote(app, [{ ...MUG, quantity: 1 }]);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 7500, balanceMinor: 28500 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 7500, balanceMinor: 28500 });
     });
   });
 
@@ -316,7 +316,7 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_cup'").run();
       const app = appWithDb(fixture);
       const first = await quote(app, [{ ...MUG, quantity: 1 }, { ...CUP, quantity: 1 }]);
-      expect(first.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 61000 });
+      expect(first.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 61000 });
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_mug'").run();
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_cup'").run();
       const response = await placeOrder(app, first, "cr_accept_stale_0003", {
@@ -339,7 +339,7 @@ describe("product-level manual COD deposit acceptance", () => {
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_cup'").run();
       const app = appWithDb(fixture);
       const first = await quote(app, [{ ...MUG, quantity: 1 }, { ...CUP, quantity: 1 }]);
-      expect(first.manualCodDeposit).toEqual({ depositMinor: 7500, balanceMinor: 58500 });
+      expect(first.manualCodDeposit).toMatchObject({ depositMinor: 7500, balanceMinor: 58500 });
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'exempt' WHERE id = 'p_mug'").run();
       fixture.sqlite.prepare("UPDATE products SET cod_deposit_policy = 'required' WHERE id = 'p_cup'").run();
       const response = await placeOrder(app, first, "cr_accept_stale_0004", {
@@ -459,7 +459,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(withDeposit.totalMinor).toBe(36000);
       expect(withDeposit.subtotalMinor).toBe(30000);
       expect(withDeposit.shippingMinor).toBe(6000);
-      expect(withDeposit.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 31000 });
+      expect(withDeposit.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 31000 });
 
       // A committed COD order collects the full quote total (deposit + balance plan).
       const response = await placeOrder(app, withDeposit, "cr_accept_online_0001");
@@ -498,7 +498,7 @@ describe("product-level manual COD deposit acceptance", () => {
       const cardQuote = await quote(app, [{ ...MUG, quantity: 1 }], { cod: false });
       expect(cardQuote.allowedPaymentMethods).toContain("cod");
       expect(cardQuote.allowedPaymentMethods).toContain("stripe");
-      expect(cardQuote.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 31000 });
+      expect(cardQuote.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 31000 });
       expect(cardQuote.totalMinor).toBe(36000);
 
       // Place the online-payment order.
@@ -637,7 +637,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.discountMinor).toBe(6000);
       expect(q.subtotalMinor).toBe(60000);
       expect(q.totalMinor).toBe(60000);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 13500, balanceMinor: 46500 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 13500, balanceMinor: 46500 });
     });
 
     it("promotions win — losing bundle discount not deducted from deposit basis", async () => {
@@ -652,7 +652,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.discountMinor).toBe(12000);
       expect(q.subtotalMinor).toBe(60000);
       expect(q.totalMinor).toBe(54000);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 12000, balanceMinor: 42000 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 12000, balanceMinor: 42000 });
     });
 
     it("promotions and bundles tie — promotions kept, bundle not deducted separately", async () => {
@@ -667,7 +667,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.discountMinor).toBe(6000);
       expect(q.subtotalMinor).toBe(60000);
       expect(q.totalMinor).toBe(60000);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 13500, balanceMinor: 46500 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 13500, balanceMinor: 46500 });
     });
 
     it("mixed required/exempt cart with actual allocated discounts", async () => {
@@ -685,7 +685,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.discountMinor).toBe(16000);
       expect(q.subtotalMinor).toBe(80000);
       expect(q.totalMinor).toBe(70000);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 6000, balanceMinor: 64000 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 6000, balanceMinor: 64000 });
     });
 
     it("discounted order: quote-to-order consistency with persisted payment plan", async () => {
@@ -700,7 +700,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.discountMinor).toBe(12000);
       expect(q.subtotalMinor).toBe(60000);
       expect(q.totalMinor).toBe(54000);
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 12000, balanceMinor: 42000 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 12000, balanceMinor: 42000 });
 
       const response = await app.request("/", {
         method: "POST",
@@ -760,7 +760,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.currencyCode).toBe("EGP");
       expect(q.allowedPaymentMethods).toContain("cod");
       // 30000 mug + 10000 EG shipping = 40000 total; fixed 5000 deposit
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 35000 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 35000 });
     });
 
     it("EGP percentage deposit: 25% of qualifying merchandise", async () => {
@@ -777,7 +777,7 @@ describe("product-level manual COD deposit acceptance", () => {
       });
       expect(q.currencyCode).toBe("EGP");
       // 25% of 30000 qualifying = 7500; total 40000; balance 32500
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 7500, balanceMinor: 32500 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 7500, balanceMinor: 32500 });
     });
 
     it("EGP currency rounding: deposit rounded to whole EGP", async () => {
@@ -795,7 +795,7 @@ describe("product-level manual COD deposit acceptance", () => {
       });
       expect(q.currencyCode).toBe("EGP");
       // 33% of 30000 = 9900; total 40000; balance 30100
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 9900, balanceMinor: 30100 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 9900, balanceMinor: 30100 });
     });
 
     it("EGP percentage deposit: percentage rounding when result is not a whole increment", async () => {
@@ -817,7 +817,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.currencyCode).toBe("EGP");
       // 25% of 30050 = 7512.5 → rounded to increment 100 = 7600
       // Total: 30050 + 10000 shipping = 40050; balance 32450
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 7600, balanceMinor: 32450 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 7600, balanceMinor: 32450 });
     });
 
     it("EGP COD order placement: actual order with deposit and exact persisted plan", async () => {
@@ -835,7 +835,7 @@ describe("product-level manual COD deposit acceptance", () => {
       expect(q.currencyCode).toBe("EGP");
       expect(q.allowedPaymentMethods).toContain("cod");
       // 30000 mug + 10000 EG shipping = 40000 total; fixed 5000 deposit
-      expect(q.manualCodDeposit).toEqual({ depositMinor: 5000, balanceMinor: 35000 });
+      expect(q.manualCodDeposit).toMatchObject({ depositMinor: 5000, balanceMinor: 35000 });
 
       // Place the COD order with the reviewed quote fingerprint.
       const response = await app.request("/", {

@@ -649,9 +649,16 @@ const orderRecommendations = order && showsSuccessHero && !statusView
               <p class="mt-1 text-sm text-muted-foreground" data-manual-cod-deposit-amount>
                 {copy.codDepositAmountText} {formatReceiptAmount(order.paymentPlan.depositAmount)}
               </p>
+              {order.paymentPlan.status === "pending" && (
+                <p class="mt-1 text-sm text-muted-foreground" data-manual-cod-deposit-pending-notice>
+                  {formatCheckoutLanguageText(copy.codDepositReceiptNoticeText, {
+                    balance: formatReceiptAmount(order.paymentPlan.balanceDue),
+                  })}
+                </p>
+              )}
               {order.paymentPlan.status === "pending" && order.paymentPlan.instructions && (
                 <p class="mt-1 text-sm text-muted-foreground whitespace-pre-line break-words" data-manual-cod-deposit-instructions>
-                  {order.paymentPlan.instructions}
+                  {copy.codDepositInstructionsText} {order.paymentPlan.instructions}
                 </p>
               )}
               {order.paymentPlan.contactSnapshot && (

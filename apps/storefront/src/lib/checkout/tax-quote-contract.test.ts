@@ -41,7 +41,26 @@ describe("checkout quote manual COD deposit", () => {
 
   it("preserves the server's rounded deposit and cash balance", () => {
     const split = { depositMinor: 400, balanceMinor: 600 };
-    expect(parse({ ...quote, manualCodDeposit: split }).manualCodDeposit).toEqual(split);
+    expect(parse({ ...quote, manualCodDeposit: split }).manualCodDeposit).toEqual({ ...split, instructions: null });
+  });
+
+  it("preserves instructions from the quote", () => {
+    expect(parse({ ...quote, manualCodDeposit: { depositMinor: 400, balanceMinor: 600, instructions: "Pay bKash 01712345678" } }).manualCodDeposit)
+      .toEqual({ depositMinor: 400, balanceMinor: 600, instructions: "Pay bKash 01712345678" });
+  });
+
+  it("normalizes absent instructions from older servers to null", () => {
+    const withoutInstructions = { depositMinor: 400, balanceMinor: 600 } as { depositMinor: number; balanceMinor: number; instructions?: never };
+    expect(parse({ ...quote, manualCodDeposit: withoutInstructions }).manualCodDeposit)
+      .toEqual({ depositMinor: 400, balanceMinor: 600, instructions: null });
+  });
+
+  it("rejects instructions that are too long", () => {
+    expect(() => parse({ ...quote, manualCodDeposit: { depositMinor: 400, balanceMinor: 600, instructions: "x".repeat(2001) } })).toThrow();
+  });
+
+  it("rejects instructions with control characters", () => {
+    expect(() => parse({ ...quote, manualCodDeposit: { depositMinor: 400, balanceMinor: 600, instructions: "Pay\x01now" } })).toThrow();
   });
 
   it("continues to accept quotes from older servers", () => {

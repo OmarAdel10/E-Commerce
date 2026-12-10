@@ -90240,11 +90240,18 @@
                               "type": "integer",
                               "minimum": 0,
                               "exclusiveMinimum": true
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "nullable": true,
+                              "maxLength": 2000,
+                              "description": "The merchant's deposit instructions as reviewed in this quote, or null when none were configured."
                             }
                           },
                           "required": [
                             "depositMinor",
-                            "balanceMinor"
+                            "balanceMinor",
+                            "instructions"
                           ],
                           "description": "The reviewed manual deposit and cash-on-delivery balance, in the quote currency's minor units."
                         },
@@ -214481,6 +214488,16 @@
                                 "type": "string"
                               }
                             },
+                            "percent": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 1,
+                              "maximum": 99
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "nullable": true
+                            },
                             "createdAt": {
                               "anyOf": [
                                 {
@@ -214517,6 +214534,8 @@
                             "codDepositAmountMinor",
                             "qualifyingMerchandiseMinor",
                             "qualifyingProductIds",
+                            "percent",
+                            "instructions",
                             "createdAt",
                             "updatedAt"
                           ]

@@ -18,6 +18,7 @@ import { billingTaxLocation } from "@scalius/core/modules/orders";
 import { billingAddressBodyShape } from "../../schemas/billing-address";
 import { checkoutFxSchema } from "../../schemas/markets";
 import { fromMinor } from "@scalius/shared/money";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 import { readStoreCurrency } from "@scalius/core/modules/markets";
 import { checkoutDocument } from "@scalius/core/modules/settings";
 import { buildStorefrontCheckoutQuoteFingerprint } from "@scalius/core/modules/checkout/browser";
@@ -122,6 +123,9 @@ const taxQuoteResponseSchema = z.object({
   manualCodDeposit: z.object({
     depositMinor: z.number().int().positive(),
     balanceMinor: z.number().int().positive(),
+    instructions: z.string().max(COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH).nullable().openapi({
+      description: "The merchant's deposit instructions as reviewed in this quote, or null when none were configured.",
+    }),
   }).nullable().openapi({
     description: "The reviewed manual deposit and cash-on-delivery balance, in the quote currency's minor units.",
   }),
@@ -487,7 +491,7 @@ app.openapi(taxQuoteRoute, async (c) => {
     totalMinor: quote.totalMinor,
     totalAmount: toAmount(quote.totalMinor),
     manualCodDeposit: offeredManualDeposit
-      ? { depositMinor: offeredManualDeposit.depositMinor, balanceMinor: offeredManualDeposit.balanceMinor }
+      ? { depositMinor: offeredManualDeposit.depositMinor, balanceMinor: offeredManualDeposit.balanceMinor, instructions: offeredManualDeposit.instructions }
       : null,
     ...presentGiftCardTenderQuote(giftCardTender, quote.decimalPlaces),
     shippingMethod: pricing.shippingMethod,

@@ -802,7 +802,10 @@ function renderPayment(detail: AccountOrderDetail): void {
                   ? copy.codDepositCompletedText
                 : copy.codDepositCancelledText
           )}</p>
-          ${detail.paymentPlan.status === "pending" && detail.paymentPlan.instructions ? `<p class="mt-1 text-sm text-muted-foreground whitespace-pre-line break-words" data-manual-cod-deposit-instructions>${escapeHtml(detail.paymentPlan.instructions)}</p>` : ""}
+          ${detail.paymentPlan.status === "pending" ? `<p class="mt-1 text-sm text-muted-foreground" data-manual-cod-deposit-pending-notice>${escapeHtml(formatCheckoutLanguageText(copy.codDepositReceiptNoticeText, {
+            balance: money(detail.paymentPlan.balanceDue),
+          }))}</p>` : ""}
+          ${detail.paymentPlan.status === "pending" && detail.paymentPlan.instructions ? `<p class="mt-1 text-sm font-medium text-muted-foreground">${escapeHtml(copy.codDepositInstructionsText)}</p><p class="mt-1 text-sm text-muted-foreground whitespace-pre-line break-words" data-manual-cod-deposit-instructions>${escapeHtml(detail.paymentPlan.instructions)}</p>` : ""}
           ${detail.paymentPlan.contactSnapshot ? renderManualCodDepositContact(detail.paymentPlan.contactSnapshot, accountCopy()) : ""}
         </div>
       ` : "",

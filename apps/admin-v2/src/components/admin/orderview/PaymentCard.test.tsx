@@ -16,6 +16,9 @@ vi.mock(import("@scalius/api-client/sdk"), async (importOriginal) => ({
   ...await importOriginal(),
   postApiV1AdminResourcesOrdersByIdPayments: vi.fn(),
 }));
+vi.mock("~/hooks/use-hydrated", () => ({
+  useHydrated: () => true,
+}));
 
 const pendingPlan = {
   kind: "manual",
@@ -194,5 +197,236 @@ describe("PaymentCard manual COD deposit", () => {
       notifyManager.setScheduler((callback) => setTimeout(callback, 0));
       vi.unstubAllGlobals();
     }
+  });
+
+  it("renders the saved deposit snapshot from the payments plan", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 100,
+        balanceDue: 250,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 10000,
+        percent: null,
+        instructions: "Transfer to bKash 01712345678",
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: {
+        items: { allowed: true, reason: null },
+        details: { allowed: true, reason: null },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain("Saved deposit terms");
+    expect(markup).toContain("Configured deposit");
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("Qualifying merchandise");
+    expect(markup).toContain("Remaining balance on delivery");
+    expect(markup).toContain("Deposit status");
+    expect(markup).toContain("Deposit instructions");
+    expect(markup).toContain("Qualifying products");
+    expect(markup).toContain("Transfer to bKash 01712345678");
+    expect(markup).toContain("Mug");
+    expect(markup).toContain("/admin/products/p_mug/edit");
+    // Existing action section preserved
+    expect(markup).toContain("Deposit required before dispatch");
+    expect(markup).toContain("Record deposit");
+  });
+
+  it("renders saved snapshot for a cancelled order without an action", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "cancelled",
+        totalAmount: 350,
+        depositAmount: 100,
+        balanceDue: 250,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 10000,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      ...{ id: "order_1", version: 1, customerName: "Buyer", customerPhone: null, customerEmail: null, customerId: null,
+        shippingAddress: "House 1", city: "Dhaka", zone: "North", area: null, notes: null, discountAmount: null,
+        discounts: [], appRiskChecks: [], createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+        items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+        paymentMethod: "cod", paymentStatus: "unpaid", status: "cancelled", paymentPlan: pendingPlan,
+        shippingCharge: 50, totalAmount: 350, paidAmount: 0, balanceDue: 350, orderNumber: 1,
+        archivedAt: null, channel: "online_store", channelSource: null, refundDue: 0, refundedAmount: 0,
+        editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    // Historical snapshot still visible
+    expect(markup).toContain("Saved deposit terms");
+    expect(markup).toContain("Configured deposit");
+    expect(markup).toContain("Deposit status");
+    // No action section for cancelled
+    expect(markup).not.toContain("Record deposit");
+    expect(markup).not.toContain("data-cod-deposit");
+  });
+
+  it("shows a legacy note when no snapshot data exists", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 100,
+        balanceDue: 250,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 0,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 0,
+        qualifyingProductIds: null,
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: {
+        items: { allowed: true, reason: null },
+        details: { allowed: true, reason: null },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    // Legacy note shown instead of misleading zeros
+    expect(markup).toContain("No saved deposit terms were recorded for this order.");
+    // Actual/status still preserved
+    expect(markup).toContain("Deposit status");
+    expect(markup).toContain("Pending");
   });
 });

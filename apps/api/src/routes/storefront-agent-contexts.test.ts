@@ -81,7 +81,7 @@ describe("agent storefront manual COD deposit over HTTP", () => {
         expect(response.status, JSON.stringify(body)).toBe(200);
         expect(response.headers.get("Cache-Control")).toBe("private, no-store");
         expect(body).toMatchObject({ success: true, data: { currencyCode: "BDT", totalMinor: 36000 } });
-        expect(body.data.manualCodDeposit).toEqual({ depositMinor: 10000, balanceMinor: 26000 });
+        expect(body.data.manualCodDeposit).toMatchObject({ depositMinor: 10000, balanceMinor: 26000 });
         expect(JSON.stringify(body)).not.toContain("transfer instructions");
         return body.data;
       };

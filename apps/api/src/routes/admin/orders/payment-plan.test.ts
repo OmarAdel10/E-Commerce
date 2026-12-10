@@ -58,6 +58,7 @@ describe("admin order payment-plan reads", () => {
         qualifyingMerchandiseMinor: 30000,
         // The ids arrive as the array they are, not as a JSON string.
         qualifyingProductIds: ["p_mug"],
+        instructions: "Transfer to the store",
       });
 
       fixture.sqlite.prepare("UPDATE payment_plans SET status = 'deposit_paid' WHERE order_id = ?").run(orderId);

@@ -46,7 +46,9 @@ describe("account order payment section", () => {
       renderOrderDetail(detail, null);
       const section = window.document.querySelector("#orderPayment")!;
       expect(section.querySelector("[data-manual-cod-deposit-status]")?.textContent ?? null).toBe(label);
-      expect(Boolean(section.querySelector("[data-manual-cod-deposit-instructions]"))).toBe(showInstructions);
+      const hasManualPending = kind === "manual" && status === "pending";
+      expect(Boolean(section.querySelector("[data-manual-cod-deposit-pending-notice]"))).toBe(hasManualPending);
+      expect(Boolean(section.querySelector("[data-manual-cod-deposit-instructions]"))).toBe(hasManualPending);
       expect(section.querySelector('a[href^="javascript:"]')).toBeNull();
       if (showInstructions) {
         expect(section.textContent).toMatch(/200.*due on delivery/i);

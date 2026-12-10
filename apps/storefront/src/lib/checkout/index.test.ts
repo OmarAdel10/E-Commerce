@@ -27,6 +27,9 @@ vi.mock("@scalius/shared/checkout-language", () => ({
   formatCheckoutLanguageText: vi.fn((text: string) => text),
   ENGLISH_CHECKOUT_LANGUAGE_DATA: {
     codDepositRequiredText: "COD deposit required",
+    codDepositBalanceText: "Balance on delivery",
+    codDepositPendingNoticeText: "An advance deposit of {deposit} is required. Order stays pending until verified. Remaining {balance} on delivery.",
+    codDepositInstructionsText: "How to pay the deposit:",
     dueNowText: "Due now",
     dueOnDeliveryText: "Due on delivery",
     subtotalText: "Subtotal",
@@ -161,6 +164,10 @@ describe("renderOrderSummaryDetails — COD deposit branch", () => {
     expect(html).toContain(fromMinor(2000, 2));
     expect(html).toContain("Balance due on delivery");
     expect(html).toContain(fromMinor(8000, 2));
+    expect(html).toContain("An advance deposit of");
+    expect(html).toContain("Order stays pending until verified");
+    expect(html).toContain("How to pay the deposit:");
+    expect(html).toContain("Pay on delivery");
   });
 
   it("does not render online-advance rows when COD deposit is present", () => {
