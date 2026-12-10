@@ -429,4 +429,581 @@ describe("PaymentCard manual COD deposit", () => {
     expect(markup).toContain("Deposit status");
     expect(markup).toContain("Pending");
   });
+
+  it("renders percentage deposit with no cap", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 30,
+        balanceDue: 320,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 3000,
+        percent: 10,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain("Deposit percentage");
+    expect(markup).toContain("10%");
+    expect(markup).toContain("Calculated before cap");
+    expect(markup).toContain("৳30.00");
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("৳30.00");
+    expect(markup).toContain("Qualifying merchandise");
+    expect(markup).toContain("Remaining balance on delivery");
+    expect(markup).not.toContain("Configured deposit");
+  });
+
+  it("renders percentage deposit where calculated amount is capped", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 30,
+        balanceDue: 320,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 15000,
+        percent: 50,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain("Deposit percentage");
+    expect(markup).toContain("50%");
+    expect(markup).toContain("Calculated before cap");
+    expect(markup).toContain("৳150.00");
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("৳30.00");
+    expect(markup).not.toContain("Configured deposit");
+  });
+
+  it("renders fixed deposit with no cap", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 50,
+        balanceDue: 300,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 5000,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain("Configured deposit");
+    expect(markup).toContain("৳50.00");
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("৳50.00");
+    expect(markup).toContain("Qualifying merchandise");
+    expect(markup).toContain("Remaining balance on delivery");
+    expect(markup).not.toContain("Calculated before cap");
+    expect(markup).not.toContain("Deposit percentage");
+  });
+
+  it("renders fixed deposit where configured amount is capped", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 30,
+        balanceDue: 320,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 10000,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    expect(markup).toContain("Configured deposit");
+    expect(markup).toContain("৳100.00");
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("৳30.00");
+    expect(markup).not.toContain("Calculated before cap");
+    expect(markup).not.toContain("Deposit percentage");
+  });
+
+  it("distinguishes calculated amount from actual deposit due", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 30,
+        balanceDue: 320,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 10000,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    // Configured amount (before cap) is ৳100.00
+    expect(markup).toContain("Configured deposit");
+    expect(markup).toContain("৳100.00");
+    // Actual deposit due is ৳30.00 (different from configured)
+    expect(markup).toContain("Deposit due");
+    expect(markup).toContain("৳30.00");
+    // Verify the two amounts are distinct in the markup
+    const configuredIndex = markup.indexOf("Configured deposit");
+    const dueIndex = markup.indexOf("Deposit due");
+    expect(configuredIndex).toBeGreaterThanOrEqual(0);
+    expect(dueIndex).toBeGreaterThanOrEqual(0);
+    expect(configuredIndex).not.toBe(dueIndex);
+  });
+
+  it("renders special characters in instructions as normal text", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 50,
+        balanceDue: 300,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 5000,
+        percent: null,
+        instructions: "Pay & Co. <bkash> 01712345678 > confirm",
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "li_1", productId: "p_mug", variantId: "v_mug", quantity: 1, price: 100, productName: "Mug & Co.", productImage: null, variantLabel: null, fulfillmentType: "ship", fulfilledQuantity: 0 }],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    // React escapes JSX text nodes for safety: & → &amp;, < → &lt;, > → &gt;
+    // When rendered by a browser, these show as normal text (&, <, >).
+    // The key is no double-escaping (&amp; would show as "&amp;" to users).
+    expect(markup).toContain("Pay &amp; Co. &lt;bkash&gt; 01712345678 &gt; confirm");
+    expect(markup).toContain("Mug &amp; Co.");
+    // Not double-escaped: escapeHtml would have produced &amp;amp; etc.
+    expect(markup).not.toContain("&amp;amp;");
+    expect(markup).not.toContain("&lt;lt;");
+    expect(markup).not.toContain("&gt;gt;");
+    // No raw HTML injection
+    expect(markup).not.toContain("<bkash>");
+    expect(markup).not.toContain("dangerouslySetInnerHTML");
+  });
+
+  it("renders product ID fallback as normal text with special characters", () => {
+    const client = new QueryClient();
+    client.setQueryData(currencyQuery.queryKey, { currencyCode: "BDT", currencySymbol: "৳" });
+    client.setQueryData(orderPaymentsQueryOptions("order_1").queryKey, {
+      payments: [],
+      plan: {
+        id: "plan_1",
+        orderId: "order_1",
+        kind: "manual",
+        status: "pending",
+        totalAmount: 350,
+        depositAmount: 50,
+        balanceDue: 300,
+        paidAmount: 0,
+        balanceDueDate: null,
+        depositPaidAt: null,
+        balancePaidAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        codDepositAmountMinor: 5000,
+        percent: null,
+        instructions: null,
+        qualifyingMerchandiseMinor: 30000,
+        qualifyingProductIds: ["p_mug&1"],
+      },
+      refundAttempts: [],
+      activeRefundOperation: null,
+      paymentWebhookIssues: [],
+      paymentSessionAttempts: [],
+      refundSources: [],
+    });
+    const order: Order = {
+      id: "order_1",
+      version: 1,
+      customerName: "Buyer",
+      customerPhone: null,
+      customerEmail: null,
+      customerId: null,
+      shippingAddress: "House 1",
+      city: "Dhaka",
+      zone: "North",
+      area: null,
+      notes: null,
+      discountAmount: null,
+      discounts: [],
+      appRiskChecks: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      items: [],
+      paymentMethod: "cod",
+      paymentStatus: "unpaid",
+      status: "pending",
+      paymentPlan: pendingPlan,
+      shippingCharge: 50,
+      totalAmount: 350,
+      paidAmount: 0,
+      balanceDue: 350,
+      orderNumber: 1,
+      archivedAt: null,
+      channel: "online_store",
+      channelSource: null,
+      refundDue: 0,
+      refundedAmount: 0,
+      editReadiness: { items: { allowed: true, reason: null }, details: { allowed: true, reason: null } },
+    };
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PermissionProvider permissions={["orders.record_payment"]}>
+          <PaymentCard order={order} />
+        </PermissionProvider>
+      </QueryClientProvider>
+    );
+    // React escapes & → &amp; in JSX text nodes; browser renders &amp; as &
+    expect(markup).toContain("p_mug&amp;1");
+    expect(markup).not.toContain("p_mug&amp;amp;1");
+    // No raw HTML injection
+    expect(markup).not.toContain("dangerouslySetInnerHTML");
+  });
 });

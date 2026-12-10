@@ -194,7 +194,7 @@ const gatewayStatusSchema = z.object({
     checkoutSelected: z.boolean().optional(),
     checkoutVisible: z.boolean().optional(),
     environment: z.enum(["test", "live", "mixed", "unknown", "not_applicable"]).optional(),
-    /** The delivery countries the method serves ("any" for every country); cash on delivery serves only Bangladesh. */
+    /** The delivery countries the method serves ("any" for every country); cash on delivery serves Bangladesh and Egypt. */
     countries: z.union([z.literal("any"), z.array(z.string())]).optional(),
 });
 

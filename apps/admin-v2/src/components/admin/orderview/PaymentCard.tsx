@@ -40,7 +40,6 @@ import {
 import { buildOrderPaymentPresentation } from "~/lib/order-payment-presentation";
 import { canProcessOrderCodAction } from "@scalius/shared/order-state";
 import { formatCurrencyAmount, formatOrderDate, formatOrderTimestamp } from "./formatters";
-import { escapeHtml } from "@scalius/shared/html-escape";
 import { fromMinor } from "@scalius/shared/money";
 import type { CodAction } from "./CodDialogs";
 import { OperationalReadNotice } from "./OperationalReadNotice";
@@ -445,12 +444,12 @@ export function PaymentCard({ order, request }: { order: Order; request?: OrderA
                 <>
                   <dt className="text-muted-foreground">{t("codDeposit.savedTerms.percentage")}</dt>
                   <dd>{t("codDeposit.savedTerms.percentValue", { percent: plan.percent })}</dd>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.calculated")}</dt>
+                  <dd>{money(fromMinor(plan.codDepositAmountMinor, order.currencyDecimalPlaces ?? 2))}</dd>
                 </>
               ) : (
                 <>
                   <dt className="text-muted-foreground">{t("codDeposit.savedTerms.configured")}</dt>
-                  <dd>{money(fromMinor(plan.codDepositAmountMinor, order.currencyDecimalPlaces ?? 2))}</dd>
-                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.calculated")}</dt>
                   <dd>{money(fromMinor(plan.codDepositAmountMinor, order.currencyDecimalPlaces ?? 2))}</dd>
                 </>
               )}
@@ -470,7 +469,7 @@ export function PaymentCard({ order, request }: { order: Order; request?: OrderA
               {plan.instructions && (
                 <>
                   <dt className="text-muted-foreground">{t("codDeposit.savedTerms.instructions")}</dt>
-                  <dd className="whitespace-pre-line break-words text-muted-foreground">{escapeHtml(plan.instructions)}</dd>
+                  <dd className="whitespace-pre-line break-words text-muted-foreground">{plan.instructions}</dd>
                 </>
               )}
               {(plan.qualifyingProductIds ?? []).length > 0 && (
@@ -482,13 +481,13 @@ export function PaymentCard({ order, request }: { order: Order; request?: OrderA
                       if (item) {
                         return (
                           <a key={productId} href={`/admin/products/${item.productId}/edit`} className="text-primary underline underline-offset-2">
-                            {escapeHtml(item.productName ?? "")}
+                            {item.productName ?? ""}
                           </a>
                         );
                       }
                       return (
                         <span key={productId} className="text-muted-foreground">
-                          {escapeHtml(productId)}
+                          {productId}
                         </span>
                       );
                     })}

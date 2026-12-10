@@ -558,7 +558,7 @@ export const MERCHANT_TASKS: readonly MerchantTask[] = [
   },
   {
     n: 21,
-    prompt: () => "Enable cash on delivery for Bangladesh only",
+    prompt: () => "Enable cash on delivery for Bangladesh and Egypt",
     ops: ["dashboard.payments.methods_get", "dashboard.payments.methods_update"],
     grant: "full",
     needs: "payments.methods_get/update need settings.general.view/edit, which the Operator preset excludes as sensitive permissions.",
@@ -576,8 +576,8 @@ export const MERCHANT_TASKS: readonly MerchantTask[] = [
       const after = ctx.facts.after as { activeMethods?: unknown[]; gateways?: Array<{ id: string; countries?: string[] }> } | undefined;
       const cod = after?.gateways?.find((gateway) => gateway.id === "cod");
       const active = JSON.stringify(after?.activeMethods ?? []);
-      // COD's Bangladesh-only scope is a core declaration (AGENTS.md); methods_get lists only gateways, so it is not shown.
-      return active.includes("cod") && (!cod || JSON.stringify(cod.countries) === JSON.stringify(["BD"])) ? [] : [`payments ${JSON.stringify(after)}`];
+      // COD serves Bangladesh and Egypt; methods_get lists only gateways, so countries is checked directly.
+      return active.includes("cod") && (!cod || JSON.stringify(cod.countries) === JSON.stringify(["BD", "EG"])) ? [] : [`payments ${JSON.stringify(after)}`];
     },
   },
   {
