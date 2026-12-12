@@ -57,8 +57,8 @@ export const PATH_RULES = [
   {
     name: "migrations",
     when: [/^packages\/database\/migrations[^/]*\//, /^packages\/database\/src\/migration-artifacts\.ts$/],
-    run: ["packages/database/__tests__/", "packages/core/src/modules/", "apps/api/src/cache-dvc."],
-    only: /\.d1\.test\.ts$|^packages\/database\/__tests__\/|^apps\/api\/src\/cache-dvc\./,
+    run: ["packages/database/__tests__/", "packages/database/src/migrations/", "packages/core/src/modules/", "apps/api/src/cache-dvc."],
+    only: /\.d1\.test\.ts$|^packages\/database\/__tests__\/|^packages\/database\/src\/migrations\/|^apps\/api\/src\/cache-dvc\./,
   },
   {
     name: "cache dependencies and triggers (DVC)",

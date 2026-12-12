@@ -370,7 +370,7 @@ app.openapi(cartValidationRoute, async (c) => {
   // The methods the cart may use where it is handed over (paymentCountryOf):
   // a pickup or a cart that ships nothing is handed over in the store's own
   // country, read only then and only when an enabled method serves some
-  // countries alone (cash on delivery: Bangladesh).
+  // countries alone (cash on delivery: Bangladesh and Egypt).
   const allowedPaymentMethods = async (
     fulfilment: StorefrontCartFulfilmentSummary,
     deliveryCountryCode: string | null,

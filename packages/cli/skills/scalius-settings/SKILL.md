@@ -16,7 +16,7 @@ Follow the loop in `scalius`. Recipes: [references/recipes.md](references/recipe
 
 ## Payments
 
-- Cash on delivery is Bangladesh-only by its own rule; payment methods declare their countries. Enabling COD needs nothing beyond adding it to the enabled methods.
+- Cash on delivery serves Bangladesh and Egypt by its own rule; payment methods declare their countries. Enabling COD needs nothing beyond adding it to the enabled methods.
 - Provider credentials are secrets: the merchant pastes them; never echo, log or guess them, and treat placeholder text as not configured.
 
 ## Delivery and tax

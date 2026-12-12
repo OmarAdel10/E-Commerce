@@ -167,6 +167,25 @@ const orderPaymentSchema = z.object({
     }),
 });
 
+/**
+ * The product ids the plan snapshotted, as the array the domain carries.
+ *
+ * The column stores the ids as a JSON array; the response hands them over as
+ * the array they are, so a reader never parses a string to learn which
+ * products qualified. A stored value that is not an array of strings reads as
+ * no ids at all.
+ */
+function qualifyingProductIdsFromColumn(value: string | null | undefined): string[] | null {
+    if (value === null || value === undefined) return null;
+    try {
+        const parsed: unknown = JSON.parse(value);
+        if (!Array.isArray(parsed)) return null;
+        return parsed.filter((entry): entry is string => typeof entry === "string");
+    } catch {
+        return null;
+    }
+}
+
 const paymentPlanSchema = z.object({
     id: z.string(),
     orderId: z.string(),
@@ -179,6 +198,16 @@ const paymentPlanSchema = z.object({
     balanceDueDate: z.string().nullable(),
     kind: z.string(),
     status: z.string(),
+    /** The deposit amount before the qualifying basis caps it, in minor units: the merchant's configured amount in fixed mode, the computed percentage amount in percentage mode. */
+    codDepositAmountMinor: z.number(),
+    /** The qualifying merchandise value the deposit was calculated from, in minor units. */
+    qualifyingMerchandiseMinor: z.number(),
+    /** The product ids that qualified for the deposit. */
+    qualifyingProductIds: z.array(z.string()).nullable(),
+    /** The deposit percentage in percentage mode (1-99). */
+    percent: z.number().int().min(1).max(99).nullable(),
+    /** The merchant's deposit instructions as shown at checkout (snapshotted on the plan). */
+    instructions: z.string().nullable(),
     createdAt: z.union([z.string(), z.number()]),
     updatedAt: z.union([z.string(), z.number()]),
 }).nullable();
@@ -787,11 +816,15 @@ app.openapi(getPaymentsRoute, (async (c: AdminRouteContext<typeof getPaymentsRou
             review: paymentReviewFromMetadata(metadata),
         })),
         plan: plan
-            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, ...facts }) => ({
+            ? (({ totalAmountMinor, depositAmountMinor, balanceDueMinor, codDepositAmount, qualifyingProductIds, ...facts }) => ({
                 ...facts,
                 totalAmount: amount(totalAmountMinor),
                 depositAmount: amount(depositAmountMinor),
                 balanceDue: amount(balanceDueMinor),
+                // The stored amount is in minor units: the response names it so
+                // nobody reads it as the major-unit deposit beside it.
+                codDepositAmountMinor: codDepositAmount,
+                qualifyingProductIds: qualifyingProductIdsFromColumn(qualifyingProductIds),
             }))(plan)
             : null,
         refundAttempts: refundAttemptViews,

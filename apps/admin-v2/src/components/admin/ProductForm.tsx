@@ -51,7 +51,13 @@ import { PricingCard } from "./product-form/PricingCard";
 import { pairFromStored } from "./product-form/compare-at";
 import { useVariantPricedProduct, type ProductPriceFields } from "./product-form/variant-priced";
 import { useCurrency } from "@/hooks/use-currency";
-import { LazyAttributesSection, LazyDigitalDeliveryCard, LazyGiftCardProductCard, LazyProductSearchListing } from "./product-form/LazyProductCards";
+import {
+  LazyAttributesSection,
+  LazyCodDepositPolicyCard,
+  LazyDigitalDeliveryCard,
+  LazyGiftCardProductCard,
+  LazyProductSearchListing,
+} from "./product-form/LazyProductCards";
 import { ShippingCard } from "./product-form/ShippingCard";
 import { CollapsibleCard } from "./product-form/CollapsibleCard";
 import { ProductEditorSlotsContext, type ProductEditorSlots } from "./product-form/editor-slots";
@@ -240,7 +246,7 @@ function ProductEditor({
   // The old Additional sections tabs were saved as blocks: this save removes the originals.
   const tabsMoved = React.useRef(false);
 
-  const form = useFormWithRefusals<ProductFormValues>({
+  const form: UseFormReturn<ProductFormValues> = useFormWithRefusals<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     // Check a field when the merchant leaves it, not while they type.
     mode: "onBlur",
@@ -574,6 +580,9 @@ function ProductEditor({
               )}
               <fieldset disabled={readOnly} className="min-w-0 space-y-4">
               <WarrantyCard form={form} readOnly={readOnly} />
+              <React.Suspense fallback={<div className="min-h-22" aria-hidden />}>
+                <LazyCodDepositPolicyCard form={form} readOnly={readOnly} />
+              </React.Suspense>
               {isEdit && productId ? <LazyCustomFieldsCard ownerType="product" ownerId={productId} canEdit={!readOnly} /> : null}
               {isEdit && productId ? <RelatedObjectsCard records={relatedObjects} /> : null}
               {isEdit && productId ? <AppResourceCards target="product" id={productId} /> : null}

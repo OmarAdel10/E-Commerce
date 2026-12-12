@@ -22,8 +22,8 @@ export const DATABASE_SCHEMA_LEGACY_BASELINE = {
 } as const;
 
 export const CURRENT_DATABASE_SCHEMA = {
-  version: 190,
-  name: "0190_striped_puppet_master",
+  version: 194,
+  name: "0194_payment_plan_cod_deposit_snapshot_immutable",
 } as const;
 
 export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
@@ -731,6 +731,26 @@ export const CURRENT_DATABASE_SCHEMA_MIGRATIONS = [
     version: 190,
     name: "0190_striped_puppet_master",
     sourceSha256: "59ee55d643e98a3bc7d0e0dd4a46f75bb354123319eb90ce30b87043e97f83e5",
+  },
+  {
+    version: 191,
+    name: "0191_product_cod_deposit_policy",
+    sourceSha256: "653106dbcb2f444f5d7d68a24fe06960b5b5e1700ac2699a20f614b828fa8960",
+  },
+  {
+    version: 192,
+    name: "0192_product_checkout_authority_fence",
+    sourceSha256: "1946c0532ab6287e143ecc3db1c00e1b1a8415dee14b4d1b2a6f4a222dba6765",
+  },
+  {
+    version: 193,
+    name: "0193_payment_plan_cod_deposit_snapshot",
+    sourceSha256: "77100a447fc7be85e54f5613c601f6a28dae169835dbbd8600e52e4346c0a9ef",
+  },
+  {
+    version: 194,
+    name: "0194_payment_plan_cod_deposit_snapshot_immutable",
+    sourceSha256: "9a1c0716cbaeea008f43815ee5db2df0e2ee2704ead6002798aa5abb6a94ae95",
   },
 ] as const;
 

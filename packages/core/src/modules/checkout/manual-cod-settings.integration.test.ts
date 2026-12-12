@@ -40,6 +40,21 @@ describe("manual COD settings remain independent of online advances", () => {
     expect(saved.codDepositPercent).toBe(0);
   });
 
+  it("refuses deposit instructions over the length limit", async () => {
+    await expect(saveCheckoutFlowSettingsDocument(fixture.db, { ...base(), codDepositInstructions: "x".repeat(2001) }))
+      .rejects.toThrow(/instructions/);
+    expect((await getCheckoutFlowSettingsDocument(fixture.db)).revision).toBe(0);
+
+    const saved = await saveCheckoutFlowSettingsDocument(fixture.db, { ...base(), codDepositInstructions: "x".repeat(2000) });
+    expect(saved.codDepositInstructions).toHaveLength(2000);
+  });
+
+  it("refuses a default product policy the store does not offer", async () => {
+    await expect(saveCheckoutFlowSettingsDocument(fixture.db, { ...base(), codDepositDefaultProductPolicy: "sometimes" as never }))
+      .rejects.toThrow(/default product policy/);
+    expect((await getCheckoutFlowSettingsDocument(fixture.db)).revision).toBe(0);
+  });
+
   it("preserves omitted deposit fields and refuses incompatible flow changes", async () => {
     const first = await saveCheckoutFlowSettingsDocument(fixture.db, base());
     const partial = { guestCheckoutEnabled: true, checkoutMode: "all" as const, partialPaymentEnabled: false,
@@ -51,5 +66,40 @@ describe("manual COD settings remain independent of online advances", () => {
       expectedRevision: second.revision, checkoutMode: "gateways_only", availablePaymentMethods: ["stripe"],
     })).rejects.toThrow(/Cash on delivery deposit/);
     expect((await getCheckoutFlowSettingsDocument(fixture.db)).checkoutMode).toBe("all");
+  });
+
+  it("keeps the saved default product policy when a later save omits it", async () => {
+    const first = await saveCheckoutFlowSettingsDocument(fixture.db, {
+      ...base(), codDepositDefaultProductPolicy: "selected",
+    });
+    expect(first.codDepositDefaultProductPolicy).toBe("selected");
+    const second = await saveCheckoutFlowSettingsDocument(fixture.db, {
+      ...base(), expectedRevision: first.revision,
+    });
+    expect(second.codDepositDefaultProductPolicy).toBe("selected");
+    expect((await getCheckoutFlowSettingsDocument(fixture.db)).codDepositDefaultProductPolicy).toBe("selected");
+  });
+
+  it("reads a checkout document saved before the default product policy as all", async () => {
+    // A legacy row: written before the product-level policy existed.
+    fixture.sqlite.prepare(`
+      INSERT INTO settings (id, category, key, value, type, revision)
+      VALUES ('legacy-checkout-document', 'checkout', 'document', ?, 'json', 1)
+    `).run(JSON.stringify({
+      guestCheckoutEnabled: true,
+      checkoutMode: "all",
+      partialPaymentEnabled: false,
+      partialPaymentAmount: 0,
+      autoFulfilMode: "after_payment",
+      requireFullBillingAddress: false,
+      codDepositEnabled: true,
+      codDepositMode: "fixed",
+      codDepositAmount: 100,
+      codDepositPercent: 0,
+      codDepositInstructions: "Transfer to store",
+    }));
+    const document = await getCheckoutFlowSettingsDocument(fixture.db);
+    expect(document.codDepositDefaultProductPolicy).toBe("all");
+    expect(document.codDepositEnabled).toBe(true);
   });
 });

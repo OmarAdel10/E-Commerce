@@ -19,12 +19,54 @@ export const COD_LABEL = "Cash on Delivery";
 
 /**
  * The shipping countries cash on delivery serves (MARKETS-DESIGN step 3b):
- * riders collect it through Bangladesh's couriers, in BDT whole taka (its
- * amount codec), so it is offered for deliveries to Bangladesh only. Pickup
- * and orders that ship nothing have no shipping country: the counter or the
- * service collects the cash.
+ * it is offered for deliveries to Bangladesh and to Egypt. The rule is a
+ * country rule alone: the built-in cash on delivery is not a registry
+ * gateway and declares no charge currencies, so it never refuses a cart for
+ * its currency. The manual deposit is a different rule: it is priced in the
+ * store currency, so a cart priced in another market currency cannot carry
+ * one. Pickup and orders that ship nothing have no shipping country: the
+ * counter or the service collects the cash.
  */
-export const COD_COUNTRIES: ProviderCountries = ["BD"];
+export const COD_COUNTRIES: ProviderCountries = ["BD", "EG"];
+
+/**
+ * The currency cash on delivery settles in, per country: the built-in cash
+ * on delivery is collected by hand, in the currency of the market where the
+ * cash is handed over (MARKETS-DESIGN: COD charges the market currency).
+ * Bangladesh collects BDT, Egypt collects EGP. A country without a
+ * settlement currency is not served by cash on delivery at all
+ * (`COD_COUNTRIES`).
+ */
+export const COD_SETTLEMENT_CURRENCIES: Readonly<Record<string, string>> = {
+    BD: "BDT",
+    EG: "EGP",
+};
+
+/** The currency cash on delivery settles in for a country; null when the country is not served. */
+export function codSettlementCurrency(countryCode: string | null | undefined): string | null {
+    if (!countryCode) return null;
+    return COD_SETTLEMENT_CURRENCIES[countryCode.trim().toUpperCase()] ?? null;
+}
+
+/**
+ * Why cash on delivery cannot settle an order in `currencyCode` for a
+ * country: null when it can. The cash is collected in the country's
+ * settlement currency, so an order priced in another currency cannot be
+ * settled in cash there. An unknown country or currency says nothing here:
+ * the country rule (`countryIssue`) decides those.
+ */
+export function codSettlementCurrencyIssue(
+    countryCode: string | null | undefined,
+    currencyCode: string | null | undefined,
+): string | null {
+    if (!countryCode || !currencyCode) return null;
+    const country = countryCode.trim().toUpperCase();
+    const settlement = COD_SETTLEMENT_CURRENCIES[country] ?? null;
+    if (!settlement) return null;
+    const priced = currencyCode.trim().toUpperCase();
+    if (priced === settlement) return null;
+    return `Cash on delivery collects ${settlement} in ${country}, so this order priced in ${priced} cannot be paid on delivery. Choose an online payment method.`;
+}
 
 /**
  * The built-in deferred method (`@scalius/shared/payment-terms`): an invoice

@@ -928,6 +928,26 @@ export function renderOrderSummaryDetails(
       currencyFmt(fromMinor(quote.manualCodDeposit.balanceMinor, quote.decimalPlaces), quote),
       "flex justify-between px-2 text-xs text-muted-foreground",
     );
+    // The buyer must see the pending-until-verified state before placing the order.
+    const noticeRow = appendSummaryRow(
+      details,
+      formatCheckoutLanguageText(checkoutCopy.codDepositPendingNoticeText, {
+        deposit: currencyFmt(fromMinor(quote.manualCodDeposit.depositMinor, quote.decimalPlaces), quote),
+        balance: currencyFmt(fromMinor(quote.manualCodDeposit.balanceMinor, quote.decimalPlaces), quote),
+      }),
+      "",
+      "flex flex-col gap-1 text-sm text-muted-foreground",
+    );
+    noticeRow.dataset.manualCodDepositNotice = "true";
+    if (quote.manualCodDeposit.instructions) {
+      const instructionsRow = appendSummaryRow(
+        details,
+        checkoutCopy.codDepositInstructionsText,
+        quote.manualCodDeposit.instructions,
+        "flex flex-col gap-1 whitespace-pre-line break-words text-sm text-muted-foreground",
+      );
+      instructionsRow.dataset.manualCodDepositInstructions = "true";
+    }
   } else if (isDepositPaymentRequired(config, quote.totalAmount, quoteLineTypes(quote))) {
     const advance = config.partialPaymentAmount;
     const balance = quote.totalAmount - advance;
@@ -1860,6 +1880,7 @@ export async function initCheckoutPage(): Promise<void> {
     reviewed.totalMinor !== adopted.totalMinor
     || reviewed.manualCodDeposit?.depositMinor !== adopted.manualCodDeposit?.depositMinor
     || reviewed.manualCodDeposit?.balanceMinor !== adopted.manualCodDeposit?.balanceMinor
+    || (reviewed.manualCodDeposit?.instructions ?? null) !== (adopted.manualCodDeposit?.instructions ?? null)
   )) {
     showError(checkoutCopy.totalChangedReviewText);
   }

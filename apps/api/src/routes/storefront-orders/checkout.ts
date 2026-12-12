@@ -647,6 +647,8 @@ app.openapi(createOrderRoute, async (c) => {
         codDepositAmount: checkoutAuthority.checkoutSettings.codDepositAmount,
         codDepositPercent: checkoutAuthority.checkoutSettings.codDepositPercent,
         codDepositInstructions: checkoutAuthority.checkoutSettings.codDepositInstructions,
+        codDepositDefaultProductPolicy: checkoutAuthority.checkoutSettings.codDepositDefaultProductPolicy,
+        codEnabled: checkoutAuthority.activePaymentMethods.enabledMethods.includes("cod"),
       }),
       checkoutAuthority.taxAuthority,
       { masterSecret: readMasterSecret(c.env) },

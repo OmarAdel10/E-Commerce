@@ -8,6 +8,7 @@ import { buyerUiBlockSchema, checkoutAttributesSchema, type BuyerUiBlock } from 
 import { LINE_PROPERTY_INPUT_LIMITS } from "@scalius/shared/line-properties";
 import { isPurchaseOptionId } from "@scalius/shared/plugins/ids";
 import type { ManualCodDepositQuote } from "@scalius/shared/checkout-payment";
+import { COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH } from "@scalius/shared/checkout-payment";
 import { normalizeCartLinePurchaseOption, type CartLinePurchaseOption } from "../cart/purchase-option";
 import { GIFT_CARD_HANDLE_PATTERN, MAX_GIFT_CARDS_PER_ORDER } from "./gift-cards";
 import {
@@ -544,7 +545,10 @@ export function parseTaxQuoteEnvelope(value: unknown): CheckoutTaxQuote {
     const depositMinor = nonNegativeSafeInteger(data.manualCodDeposit.depositMinor);
     const balanceMinor = nonNegativeSafeInteger(data.manualCodDeposit.balanceMinor);
     if (depositMinor === 0 || balanceMinor === 0 || depositMinor + balanceMinor !== totalMinor) fail();
-    manualCodDeposit = { depositMinor, balanceMinor };
+    const instructions = data.manualCodDeposit.instructions === undefined
+      ? null
+      : nullableDescription(data.manualCodDeposit.instructions, COD_DEPOSIT_INSTRUCTIONS_MAX_LENGTH);
+    manualCodDeposit = { depositMinor, balanceMinor, instructions };
   }
 
   assertAmountMatchesMinor(subtotalAmount, subtotalMinor, decimalPlaces);

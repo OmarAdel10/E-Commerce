@@ -224,7 +224,7 @@ const checkoutQuoteSchema = z.object({
     description: "The delivery options for this cart when an installed app changed them (hid, renamed, priced or reordered); null when none did. A hidden option is refused at quote and submit.",
   }),
   paymentMethods: z.array(z.object({ id: z.string(), name: z.string() })).nullable().openapi({
-    description: "The payment methods submit accepts for this cart when an installed app or the delivery country changed them (cash on delivery serves Bangladesh); null when none did. A hidden method is refused at submit.",
+    description: "The payment methods submit accepts for this cart when an installed app or the delivery country changed them (cash on delivery serves Bangladesh and Egypt); null when none did. A hidden method is refused at submit.",
   }),
 });
 

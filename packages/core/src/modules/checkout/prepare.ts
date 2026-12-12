@@ -35,13 +35,17 @@ import {
 import { isGiftCardTenderBlocked } from "@scalius/shared/gift-card-tender";
 import { isPaymentTermsDays } from "@scalius/shared/payment-terms";
 import { PAYMENT_TERMS_UNAVAILABLE_MESSAGE } from "./payment-terms";
-import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, gatewayAmountLimits, type PaymentProviders } from "../payments";
+import { BUILT_IN_PAYMENT_PROVIDERS, CASH_ON_DELIVERY_AMOUNT_REASON, codSettlementCurrencyIssue, gatewayAmountLimits, type PaymentProviders } from "../payments";
 import { assertDiscountCodesApplied } from "../promotions";
 import { checkoutPurchaseOptions, PAYMENT_METHOD_UNAVAILABLE_REASON, type CheckoutAppFunctions } from "./app-functions";
 import { createAppLinePricer } from "./app-line-prices";
 import { bundleLineProperties, createCartTransformer, presentTransformedCart, ruleErrorsOnBuyerLines } from "./cart-transform";
 import { assertNoCheckoutRuleErrors, priceStorefrontCheckout } from "./pricing";
-import { resolveManualCodDeposit } from "./manual-cod-deposit";
+import {
+    manualCodDepositApplies,
+    resolveManualCodDeposit,
+    resolveCodDepositQualifyingMerchandiseWhenApplicable,
+} from "./manual-cod-deposit";
 import type { AppProviders } from "../../integrations/provider-port";
 import {
     PaymentMethod,
@@ -194,14 +198,27 @@ export interface StorefrontCheckoutPolicySnapshot {
     paymentTermsDays?: number | null;
     /** Manual COD deposit: when enabled, COD buyers pay a deposit offline before fulfilment. */
     codDepositEnabled: boolean;
-    /** "fixed" = codDepositAmount in major units; "percentage" = codDepositPercent of the order total. */
+    /** "fixed" = codDepositAmount in major units; "percentage" = codDepositPercent of the qualifying merchandise (post-discount, shipping excluded). */
     codDepositMode: "fixed" | "percentage";
     /** Fixed-mode deposit amount in major units (e.g. 500.00 BDT). */
     codDepositAmount: number;
-    /** Percentage-mode deposit: whole percent 1-99 of the order total. */
+    /** Percentage-mode deposit: whole percent 1-99 of the qualifying merchandise (post-discount, shipping excluded). */
     codDepositPercent: number;
     /** Merchant-authored payment instructions snapshotted at order placement. */
     codDepositInstructions: string;
+    /**
+     * Global default product policy for manual COD deposits: `all` = every
+     * product requires a deposit when the feature is enabled; `selected` =
+     * only products whose product-level policy is `required`. Default `all`
+     * preserves the previous behaviour for existing enabled merchants.
+     */
+    codDepositDefaultProductPolicy: "all" | "selected";
+    /**
+     * The store enables cash on delivery. The deposit terms are computed for
+     * every order that COULD pay cash on delivery, so the quote the buyer
+     * reviewed and the order the buyer placed agree on them.
+     */
+    codEnabled: boolean;
 }
 
 const STOREFRONT_CHECKOUT_POLICY_SNAPSHOT_PROOF = Symbol("scalius.storefrontCheckoutPolicySnapshot");
@@ -889,7 +906,7 @@ export async function createStorefrontOrder(
         if (paymentMethod === PaymentMethod.COD && !allowsCashOnDelivery) {
             throw new ValidationError("Cash on delivery isn't available for this order. Choose an online payment method.");
         }
-        // A method that doesn't serve the country the order is handed over in (cash on delivery: Bangladesh).
+        // A method that doesn't serve the country the order is handed over in (cash on delivery: Bangladesh and Egypt).
         const countryIssue = (appOptions.paymentProviders ?? BUILT_IN_PAYMENT_PROVIDERS)
             .countryIssue(paymentMethod, paymentCountry, handedOverAtStore ? "store" : "delivery");
         if (countryIssue) throw new ValidationError(countryIssue, { reason: PAYMENT_METHOD_UNAVAILABLE_REASON });
@@ -1042,6 +1059,13 @@ export async function createStorefrontOrder(
         throw new ValidationError("Choose how to pay for this order.");
     }
     if (giftCardHandles.length > 0) assertCashOnDeliveryFits(paymentMethod);
+    // Cash is collected by hand, in the currency of the market where it is
+    // handed over (BDT in Bangladesh, EGP in Egypt): an order priced in
+    // another currency cannot be settled in cash there.
+    if (paymentMethod === PaymentMethod.COD) {
+        const settlementIssue = codSettlementCurrencyIssue(paymentCountry, taxQuote.currencyCode);
+        if (settlementIssue) throw new ValidationError(settlementIssue, { reason: PAYMENT_METHOD_UNAVAILABLE_REASON });
+    }
     // A deferred method (an invoice) charges nothing now: the order commits
     // unpaid with its terms, takes no advance deposit, and is refused unless
     // the API found this buyer eligible (the snapshot carries the terms).
@@ -1054,9 +1078,46 @@ export async function createStorefrontOrder(
     // The deposit plan's balance is cash on delivery: it applies only where
     // cash fits every line, so a download or a gift card is paid in full
     // online and delivered at once (isDepositPaymentRequired).
+    const effectiveSettings = checkoutPolicySnapshot ?? fallbackSettings;
+    const productPolicyById = new Map(
+        cartValidation.productRows.map((row) => [row.id, row.codDepositPolicy ?? null]),
+    );
+    // The deposit basis is read only for an order that could pay cash on
+    // delivery: an order that cannot never carries deposit terms, so a
+    // pricing inconsistency in the deposit policy must not fail its order.
+    // The terms are computed for every such order, not only for the ones that
+    // end up paying cash, so the quote the buyer reviewed and the order the
+    // buyer placed agree on them.
+    // The trusted snapshot carries the enabled payment methods; a direct Core
+    // caller without one has no such fact and keeps the old rule.
+    const codDepositApplies = manualCodDepositApplies({
+        codDepositEnabled: effectiveSettings?.codDepositEnabled === true,
+        allowsCashOnDelivery,
+        giftCardsApplied,
+        codEnabled: checkoutPolicySnapshot ? checkoutPolicySnapshot.codEnabled : true,
+        codCountryIssue: paymentProviders.countryIssue("cod", paymentCountry),
+    });
+    const qualifying = resolveCodDepositQualifyingMerchandiseWhenApplicable(
+        codDepositApplies,
+        {
+            quoteLines: taxQuote.lines,
+            cartItems: cartValidation.items,
+            productPolicyById,
+            globalDefaultProductPolicy: effectiveSettings?.codDepositDefaultProductPolicy ?? "all",
+        },
+    );
+    const qualifyingMerchandiseMinor = qualifying.minor;
+    // Which product ids qualified: snapshot for auditability of deposit terms.
+    // The ids come from the same pass as the basis, so the snapshot names only
+    // the products that actually contributed to it.
+    const qualifyingProductIds = qualifying.productIds;
     const manualDeposit = resolveManualCodDeposit(
-        checkoutPolicySnapshot ?? fallbackSettings, taxQuote, requestCurrency,
-        { allowsCashOnDelivery, giftCardsApplied }, paymentProviders,
+        effectiveSettings,
+        taxQuote,
+        requestCurrency,
+        { allowsCashOnDelivery, giftCardsApplied },
+        paymentProviders,
+        qualifying,
     );
     const linePropertiesHashes = await storefrontLinePropertiesHashes(cartValidation);
     await appOptions.verifyReviewedQuote?.({
@@ -1277,6 +1338,9 @@ export async function createStorefrontOrder(
                 instructions: manualDepositTerms.instructions,
                 percent: manualDepositTerms.percent,
                 contactSnapshot,
+                qualifyingMerchandiseMinor,
+                qualifyingProductIds: qualifyingProductIds ?? null,
+                originalAmountMinor: manualDepositTerms.originalAmountMinor,
             },
         } : {}),
     };

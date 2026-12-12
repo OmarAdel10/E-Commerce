@@ -17,7 +17,6 @@ import {
 import { type CreateStorefrontOrderInput, type CreateStorefrontOrderCustomerIdentity } from "@scalius/core/modules/orders";
 import { ValidationError } from "@scalius/core/errors";
 import { PaymentMethod } from "@scalius/database/schema";
-import type { TaxQuote } from "../tax/browser";
 import { markTrustedStorefrontCartValidationResult, markTrustedStorefrontDeliveryPreflightResult, type StorefrontTaxAuthoritySnapshot, markTrustedStorefrontTaxAuthorityForTest } from "@scalius/core/testing/checkout-trust";
 import type { PresentmentMoney } from "@scalius/shared/presentment";
 import { DEFAULT_CURRENCY } from "@scalius/shared/currency";
@@ -72,6 +71,24 @@ function createMockCartValidation(overrides: Partial<StorefrontCartValidationRes
         ],
         subtotalMinor: 10000,
         hasFreeDeliveryProduct: false,
+        productRows: [
+            {
+                id: "prod_1",
+                name: "Test Product",
+                isActive: true,
+                priceMinor: 10000,
+                discountBps: 0,
+                discountType: "percentage",
+                discountAmountMinor: 0,
+                freeDelivery: false,
+                shippingProfileId: "profile_1",
+                defaultWeightGrams: 500,
+                isGiftCard: false,
+                customizationSchema: null,
+                taxClassId: "tax_1",
+                codDepositPolicy: "inherit",
+            },
+        ],
         ...overrides,
     });
 }
@@ -111,70 +128,6 @@ function createMockDeliveryPreflight(overrides: Partial<StorefrontDeliveryPrefli
     });
 }
 
-/** Minimal valid tax quote with configurable total. */
-function createMockTaxQuote(totalMinor: number = 10500): TaxQuote {
-    return {
-        schemaVersion: 1,
-        calculationVersion: "tax-v1",
-        enabled: true,
-        currencyCode: "BDT",
-        decimalPlaces: 2,
-        displayLabel: "VAT",
-        pricesIncludeTax: false,
-        shippingTaxed: true,
-        settingsVersion: 1,
-        subtotalMinor: 10000,
-        shippingMinor: 500,
-        discountMinor: 0,
-        taxableMinor: 10500,
-        taxMinor: 0,
-        totalMinor,
-        destination: {
-            city: "city_1",
-            zone: "zone_1",
-            area: "area_1",
-            cityName: "Dhaka",
-            zoneName: "Gulshan",
-            areaName: "Gulshan-1",
-        },
-        jurisdiction: {
-            countryCode: "BD",
-            providerId: "system",
-            calculationId: null,
-            addressSource: "shipping",
-        },
-        lines: [
-            {
-                lineId: "line_1",
-                productId: "prod_1",
-                variantId: "var_1",
-                taxClassId: "tax_1",
-                taxClassName: "Standard",
-                unitPriceMinor: 10000,
-                quantity: 1,
-                grossAmountMinor: 10000,
-                discountMinor: 0,
-                taxableAmountMinor: 10000,
-                taxMinor: 0,
-                totalMinor: 10000,
-                components: [],
-                taxRegionId: null,
-            },
-        ],
-        shipping: {
-            taxClassId: "tax_1",
-            taxClassName: "Standard",
-            grossAmountMinor: 500,
-            discountMinor: 0,
-            taxableAmountMinor: 500,
-            taxMinor: 0,
-            totalMinor: 500,
-            components: [],
-            taxRegionId: null,
-        },
-    };
-}
-
 /** Minimal tax authority snapshot for Bangladesh (store country). */
 const mockTaxAuthoritySnapshot: StorefrontTaxAuthoritySnapshot = markTrustedStorefrontTaxAuthorityForTest({
     settings: {
@@ -210,6 +163,7 @@ function createMockCheckoutPolicy(
         codDepositAmount?: number;
         codDepositPercent?: number;
         codDepositInstructions?: string;
+        codDepositDefaultProductPolicy?: "all" | "selected";
         partialPaymentEnabled?: boolean;
         partialPaymentAmount?: number;
     } = {},
@@ -228,7 +182,9 @@ function createMockCheckoutPolicy(
         codDepositMode: depositConfig.codDepositMode ?? "fixed",
         codDepositAmount: depositConfig.codDepositAmount ?? 0,
         codDepositPercent: depositConfig.codDepositPercent ?? 0,
+        codEnabled: true,
         codDepositInstructions: depositConfig.codDepositInstructions ?? "Please deposit to bKash number 01XXXXXXXXX",
+        codDepositDefaultProductPolicy: depositConfig.codDepositDefaultProductPolicy ?? "all",
     });
 }
 
@@ -367,7 +323,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -378,7 +333,10 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             );
         });
 
-        it("rejects negative deposit amount (caught by toMinor validation)", async () => {
+        it("rejects a negative stored deposit amount as a corrupt setting", async () => {
+            // A merchant can only save a deposit of zero or more, so a stored
+            // negative amount is corrupt: the order is refused with the
+            // deposit message, not with a money error.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
@@ -386,14 +344,13 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
             await expect(
                 createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
             ).rejects.toThrow(
-                "Money amount must be finite and non-negative.",
+                "Cash on delivery is unavailable for this order: the deposit amount is not a valid amount.",
             );
         });
 
@@ -405,7 +362,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
 
             const input = createMockOrderInput();
 
@@ -417,15 +373,42 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             expect(result.commitPayload.codDeposit?.percent).toBeNull();
         });
 
-        it("rejects when deposit >= order total (deposit 105 BDT = 10500 minor, total 10500 minor)", async () => {
+        it("caps a fixed deposit that exceeds the qualifying merchandise value", async () => {
+            // Configured fixed 105.00 BDT (10500 minor) but only 100.00 BDT
+            // (10000 minor) of the order qualifies (prod_1; the 5.00 BDT
+            // shipping is excluded). The deposit is capped at the qualifying
+            // value, never above it, and a positive cash balance remains.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
-                codDepositAmount: 105, // 105.00 BDT = 10500 minor >= 105.00 BDT total
+                codDepositAmount: 105, // 105.00 BDT = 10500 minor > qualifying 10000 minor
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
+
+            const input = createMockOrderInput();
+
+            const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
+
+            expect(result.depositPlan).toBe(true);
+            expect(result.commitPayload.codDeposit?.amountMinor).toBe(10000); // capped at qualifying
+            expect(result.commitPayload.codDeposit?.percent).toBeNull();
+        });
+
+        it("rejects a fixed deposit that leaves no positive cash balance", async () => {
+            // Qualifying equals the order total (no shipping): a fixed deposit
+            // equal to the total would leave nothing to collect on delivery.
+            const policy = createMockCheckoutPolicy({
+                codDepositEnabled: true,
+                codDepositMode: "fixed",
+                codDepositAmount: 100, // 100.00 BDT = 10000 minor == qualifying == total
+            });
+            const cart = createMockCartValidation({
+                subtotalMinor: 10000,
+            });
+            const delivery = createMockDeliveryPreflight({
+                shippingMinor: 0, // no shipping: total equals qualifying
+            });
 
             const input = createMockOrderInput();
 
@@ -440,18 +423,21 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
-                codDepositAmount: 104.00, // 104.00 BDT < 105.00 BDT total
+                codDepositAmount: 104.00, // 104.00 BDT = 10400 minor > qualifying 10000 minor
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // total = 105.00 BDT = 10500 minor
 
             const input = createMockOrderInput();
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
             expect(result.depositPlan).toBe(true);
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(10400); // 104.00 * 100 = 10400
+            // Configured 10400 minor exceeds qualifying merchandise value of 10000 minor,
+            // so the deposit is capped at the qualifying value. Shipping (500 minor) is
+            // excluded from the deposit basis. Positive cash balance remains (500 minor).
+            expect(result.commitPayload.codDeposit?.amountMinor).toBe(10000); // capped at qualifying
+            expect(result.commitPayload.codDeposit?.percent).toBeNull();
         });
     });
 
@@ -464,7 +450,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -483,7 +468,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -494,7 +478,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             );
         });
 
-        it("accepts valid percentage (10% of 10500 = 1050 minor)", async () => {
+        it("accepts valid percentage (10% of qualifying 10000 = 1000 minor)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
@@ -502,7 +486,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -510,11 +493,11 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
 
             expect(result.depositPlan).toBe(true);
             expect(result.commitPayload.codDeposit).toBeDefined();
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(1100); // ceil(1050 / 100) * 100 = 1100
+            expect(result.commitPayload.codDeposit?.amountMinor).toBe(1000); // 10% of qualifying 10000
             expect(result.commitPayload.codDeposit?.percent).toBe(10);
         });
 
-        it("accepts percentage that rounds up (33% of 10500 = 3465 minor, ceil to step = 3500)", async () => {
+        it("accepts percentage that rounds up (33% of qualifying 10000 = 3300 minor)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
@@ -522,17 +505,16 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
-            // ceil(10500 * 33 / 100) = ceil(3465) = 3465, ceil to step 100 = 3500
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(3500);
+            // 33% of qualifying 10000 = 3300, already on the 100 minor step
+            expect(result.commitPayload.codDeposit?.amountMinor).toBe(3300);
         });
 
-        it("caps percentage deposit at totalMinor - 1 when percentage would exceed (99% of 10500 = 10395, ceil to step = 10400)", async () => {
+        it("caps percentage deposit below qualifying (99% of qualifying 10000 = 9900 minor)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
@@ -540,33 +522,34 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
-            // ceil(10500 * 99 / 100) = ceil(10395) = 10395, ceil to step 100 = 10400, below totalMinor
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(10400);
+            // 99% of qualifying 10000 = 9900, below both qualifying and total
+            expect(result.commitPayload.codDeposit?.amountMinor).toBe(9900);
         });
 
-        it("caps at totalMinor - 1 when percentage would exceed (100% would be 10500, ceil to step = 10500, cap = 10400)", async () => {
-            // The schema should prevent 100% but let's test the cap logic with a value that would exceed
+        it("refuses the order when the stored percentage is outside 1-99", async () => {
+            // A merchant can only configure 1-99 percent, so a stored 100 is a
+            // corrupt setting: the order is refused instead of taking a share
+            // the merchant never set.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
-                codDepositPercent: 100, // Would be 100% but schema limits to 1-99
+                codDepositPercent: 100,
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
-            // ceil(10500 * 100 / 100) = ceil(10500) = 10500, ceil to step 100 = 10500, cap at totalMinor - step = 10400
-            const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
-
-            expect(result.commitPayload.codDeposit?.amountMinor).toBe(10400);
+            await expect(
+                createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
+            ).rejects.toThrow(
+                "Cash on delivery is unavailable for this order: the deposit percentage must be a whole number between 1 and 99.",
+            );
         });
     });
 
@@ -579,7 +562,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -597,7 +579,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput({ paymentMethod: "stripe" });
 
@@ -623,7 +604,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                     deliveryMethodKind: "delivery",
                 },
             });
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -642,7 +622,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput({
                 giftCards: [{ handle: "gift_1" }],
@@ -655,12 +634,11 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             expect(result.commitPayload.codDeposit).toBeUndefined();
         });
 
-        // TODO: Add test for gift cards with codDepositEnabled true once
-        // quoteStorefrontGiftCardTender can be properly mocked in the test harness.
-        // The current mock database does not return gift card data, so the tender
-        // calculation returns 0 applied, making giftCardsApplied false.
+        // Gift cards with codDepositEnabled true need a real gift_cards row, so
+        // they are covered by the core integration suite:
+        // modules/checkout/manual-cod-gift-card.integration.test.ts
 
-        it("does not create deposit plan when order is in foreign currency (codDepositEnabled disabled)", async () => {
+        it("does not create deposit plan for a foreign-currency order paid online (codDepositEnabled disabled)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: false, // Disable COD deposit to avoid currency authority error
                 codDepositMode: "fixed",
@@ -680,9 +658,10 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                 },
             });
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500); // Still BDT but cart is USD
 
-            const input = createMockOrderInput();
+            // Cash in Bangladesh settles in BDT, so a USD-priced order cannot
+            // be paid on delivery: an online method is the only way through.
+            const input = createMockOrderInput({ paymentMethod: "stripe" });
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
@@ -690,7 +669,7 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             expect(result.commitPayload.codDeposit).toBeUndefined();
         });
 
-        it("refuses deposit when order is in foreign currency (codDepositEnabled true)", async () => {
+        it("refuses cash on delivery for a foreign-currency order (codDepositEnabled true)", async () => {
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
@@ -710,26 +689,31 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                 },
             });
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
             await expect(
                 createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot),
-            ).rejects.toThrow("Cash on delivery is unavailable for this order.");
+            ).rejects.toThrow("Cash on delivery collects BDT in BD, so this order priced in USD cannot be paid on delivery.");
         });
     });
 
     describe("existing deposit >= total check preserved", () => {
         it("rejects when fixed deposit equals order total", async () => {
+            // Qualifying merchandise equals the order total (no shipping), so a
+            // fixed deposit of 10000 minor equals the total and leaves no
+            // positive cash balance: the checkout must be rejected.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "fixed",
-                codDepositAmount: 105.00, // Exactly equals 105.00 BDT total
+                codDepositAmount: 100.00, // 100.00 BDT = 10000 minor == qualifying == total
             });
-            const cart = createMockCartValidation();
-            const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
+            const cart = createMockCartValidation({
+                subtotalMinor: 10000,
+            });
+            const delivery = createMockDeliveryPreflight({
+                shippingMinor: 0, // no shipping: qualifying equals total
+            });
 
             const input = createMockOrderInput();
 
@@ -740,13 +724,15 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             );
         });
 
-        it("caps percentage deposit at totalMinor - step when percentage would equal or exceed total (2 BDT = 200 minor, 100% capped at 100)", async () => {
+        it("caps percentage deposit at totalMinor - step when percentage would equal or exceed total (2 BDT = 200 minor, 99% capped at 100)", async () => {
             // Use BDT with totalMinor = 200 (2 BDT) to test the cap logic
-            // percent = 100 would give ceil(200 * 100 / 100) = 200, but cap is totalMinor - step = 100
+            // percent = 99 gives ceil(200 * 99 / 100) = 198, rounded up to the
+            // 100 minor step = 200, which is the whole basis, so the deposit
+            // leaves one increment below it.
             const policy = createMockCheckoutPolicy({
                 codDepositEnabled: true,
                 codDepositMode: "percentage",
-                codDepositPercent: 100, // Would be 100% but schema limits to 1-99; testing cap logic
+                codDepositPercent: 99,
             });
             // Create cart with 2 BDT subtotal (200 minor) and 0 shipping
             const cart = createMockCartValidation({
@@ -786,7 +772,8 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
 
             const input = createMockOrderInput();
 
-            // ceil(200 * 100 / 100) = 200, ceil to step 100 = 200, cap = 200 - 100 = 100
+            // ceil(200 * 99 / 100) = 198, ceil to step 100 = 200, one increment
+            // below the basis = 100
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
             expect(result.commitPayload.codDeposit?.amountMinor).toBe(100);
@@ -803,7 +790,6 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
@@ -813,6 +799,9 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
                 amountMinor: 2500, // 25.00 * 100
                 instructions: "Deposit to bKash 01XXXXXXXXX",
                 percent: null,
+                qualifyingMerchandiseMinor: 10000,
+                qualifyingProductIds: ["prod_1"],
+                originalAmountMinor: 2500,
                 contactSnapshot: expect.any(String), // JSON string with business contact info
             });
         });
@@ -826,18 +815,94 @@ describe("createStorefrontOrder — manual COD deposit computation (Fix C)", () 
             });
             const cart = createMockCartValidation();
             const delivery = createMockDeliveryPreflight();
-            const taxQuote = createMockTaxQuote(10500);
 
             const input = createMockOrderInput();
 
             const result = await createStorefrontOrder(mockDb, input, requestUrl, undefined, cart, delivery, undefined, requestCurrency, policy, mockTaxAuthoritySnapshot);
 
             expect(result.commitPayload.codDeposit).toEqual({
-                amountMinor: 2100, // ceil(10500 * 20 / 100) = 2100
+                amountMinor: 2000, // 20% of qualifying 10000
                 instructions: "Deposit 20% to bKash",
                 percent: 20,
+                qualifyingMerchandiseMinor: 10000,
+                qualifyingProductIds: ["prod_1"],
+                originalAmountMinor: 2000,
                 contactSnapshot: expect.any(String),
             });
         });
+    });
+});
+
+describe("createStorefrontOrder — the deposit basis is read only when the order can pay COD", () => {
+    const mockDb = createMockDb();
+    const requestUrl = "https://store.example.com/checkout";
+    const requestCurrency = {
+        code: "BDT",
+        decimalPlaces: 2,
+        priceIncrementMinor: 100,
+    };
+
+    /** A cart whose product carries a stored policy no merchant can set. */
+    const cartWithBrokenPolicy = () => createMockCartValidation({
+        productRows: createMockCartValidation().productRows.map((row) => ({
+            ...row,
+            codDepositPolicy: "broken",
+        })),
+    });
+
+    const depositPolicy = () => createMockCheckoutPolicy({
+        codDepositEnabled: true,
+        codDepositMode: "fixed",
+        codDepositAmount: 50,
+    });
+
+    it("fails closed when a COD order carries a corrupt deposit policy", async () => {
+        // The order pays cash on delivery, so the deposit terms are read and
+        // a policy that cannot be resolved must stop the order.
+        await expect(
+            createStorefrontOrder(
+                mockDb,
+                createMockOrderInput(),
+                requestUrl,
+                undefined,
+                cartWithBrokenPolicy(),
+                createMockDeliveryPreflight(),
+                undefined,
+                requestCurrency,
+                depositPolicy(),
+                mockTaxAuthoritySnapshot,
+            ),
+        ).rejects.toThrow("Invalid manual COD deposit policy");
+    });
+
+    it("does not read the deposit basis for an order that cannot pay COD", async () => {
+        // The order pays a gateway and its delivery does not offer cash on
+        // delivery, so it carries no deposit terms at all: a corrupt deposit
+        // policy must not fail a checkout that never reads one.
+        const delivery = createMockDeliveryPreflight({
+            fulfilment: {
+                requiresShipping: true,
+                allowsCashOnDelivery: false,
+                lineTypes: ["ship"],
+                requiresDeliveryMethod: true,
+                deliveryMethodKind: "delivery",
+            },
+        });
+
+        const result = await createStorefrontOrder(
+            mockDb,
+            createMockOrderInput({ paymentMethod: "stripe" }),
+            requestUrl,
+            undefined,
+            cartWithBrokenPolicy(),
+            delivery,
+            undefined,
+            requestCurrency,
+            depositPolicy(),
+            mockTaxAuthoritySnapshot,
+        );
+
+        expect(result.depositPlan).toBe(false);
+        expect(result.commitPayload.codDeposit).toBeUndefined();
     });
 });

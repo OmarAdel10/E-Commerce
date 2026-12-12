@@ -40,6 +40,7 @@ import {
 import { buildOrderPaymentPresentation } from "~/lib/order-payment-presentation";
 import { canProcessOrderCodAction } from "@scalius/shared/order-state";
 import { formatCurrencyAmount, formatOrderDate, formatOrderTimestamp } from "./formatters";
+import { fromMinor } from "@scalius/shared/money";
 import type { CodAction } from "./CodDialogs";
 import { OperationalReadNotice } from "./OperationalReadNotice";
 import { orderBadgeVisibility, statusBadgeVariant } from "./status-badges";
@@ -433,6 +434,72 @@ export function PaymentCard({ order, request }: { order: Order; request?: OrderA
             )}
           </section>
         ) : null}
+
+        {/* Saved historical deposit snapshot (never recalculated from current settings). */}
+        {plan && plan.kind === "manual" && (
+          <section className="space-y-2" aria-label={t("codDeposit.savedTerms.title")} data-manual-cod-deposit-snapshot>
+            <p className="font-medium text-muted-foreground">{t("codDeposit.savedTerms.title")}</p>
+            <dl className="space-y-1 tabular-nums text-caption">
+              {plan.percent !== null && plan.percent !== undefined ? (
+                <>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.percentage")}</dt>
+                  <dd>{t("codDeposit.savedTerms.percentValue", { percent: plan.percent })}</dd>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.calculated")}</dt>
+                  <dd>{money(fromMinor(plan.codDepositAmountMinor, order.currencyDecimalPlaces ?? 2))}</dd>
+                </>
+              ) : (
+                <>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.configured")}</dt>
+                  <dd>{money(fromMinor(plan.codDepositAmountMinor, order.currencyDecimalPlaces ?? 2))}</dd>
+                </>
+              )}
+              <dt className="text-muted-foreground">{t("codDeposit.savedTerms.due")}</dt>
+              <dd>{money(plan.depositAmount)}</dd>
+              <dt className="text-muted-foreground">{t("codDeposit.savedTerms.qualifying")}</dt>
+              <dd>{money(fromMinor(plan.qualifyingMerchandiseMinor, order.currencyDecimalPlaces ?? 2))}</dd>
+              <dt className="text-muted-foreground">{t("codDeposit.savedTerms.balance")}</dt>
+              <dd>{money(plan.balanceDue)}</dd>
+              <dt className="text-muted-foreground">{t("codDeposit.savedTerms.status")}</dt>
+              <dd>
+                {plan.status === "pending" ? t("codDeposit.savedTerms.statusPending")
+                : plan.status === "deposit_paid" ? t("codDeposit.savedTerms.statusDepositPaid")
+                : plan.status === "completed" ? t("codDeposit.savedTerms.statusCompleted")
+                : t("codDeposit.savedTerms.statusCancelled")}
+              </dd>
+              {plan.instructions && (
+                <>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.instructions")}</dt>
+                  <dd className="whitespace-pre-line break-words text-muted-foreground">{plan.instructions}</dd>
+                </>
+              )}
+              {(plan.qualifyingProductIds ?? []).length > 0 && (
+                <>
+                  <dt className="text-muted-foreground">{t("codDeposit.savedTerms.products")}</dt>
+                  <dd className="flex flex-wrap gap-2">
+                    {(plan.qualifyingProductIds ?? []).map((productId) => {
+                      const item = order.items.find((i) => i.productId === productId);
+                      if (item) {
+                        return (
+                          <a key={productId} href={`/admin/products/${item.productId}/edit`} className="text-primary underline underline-offset-2">
+                            {item.productName ?? ""}
+                          </a>
+                        );
+                      }
+                      return (
+                        <span key={productId} className="text-muted-foreground">
+                          {productId}
+                        </span>
+                      );
+                    })}
+                  </dd>
+                </>
+              )}
+              {(plan.codDepositAmountMinor === 0 && plan.qualifyingMerchandiseMinor === 0 && !(plan.qualifyingProductIds ?? []).length) && (
+                <p className="text-muted-foreground text-caption">{t("codDeposit.savedTerms.legacyNote")}</p>
+              )}
+            </dl>
+          </section>
+        )}
 
         {isHydrated && paymentsQuery.isError ? (
           <InlineError title={t("history.failed")} error={paymentsQuery.error} onRetry={refetchPayments} />

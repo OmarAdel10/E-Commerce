@@ -73,7 +73,9 @@ export const BUNDLE_BUDGETS = {
     // -8.3: the cards under the variants (digital delivery, gift card, attributes, search
     // listing) and the category picker's list load after the page; measured 360.6.
     // -1.3: the variant editor's copy loads with the editor; measured 359.3.
-    "admin/products/$productId/edit.tsx": 359.7,
+    // +0.1: the product-level cash-on-delivery deposit policy card and the products
+    // list filter (the card and its words load after the page); measured 358.2.
+    "admin/products/$productId/edit.tsx": 359.8,
     // The editor plus the navigation shell and the save system's real
     // variant diff and in-flight-save rebase (edits typed while saving stay dirty).
     // +2 (catalogue dashboard): the same category paths and section-save code as the edit
@@ -81,7 +83,8 @@ export const BUNDLE_BUDGETS = {
     // +0.3: the local "Bengali System" fallback face that keeps the Taka sign off the platform font search.
     // -8.5: the same lazy cards and category list as the edit page; measured 357.3.
     // -1: the variant editor's copy loads with the editor; measured 356.1.
-    "admin/products/new.tsx": 356.5,
+    // +0.1: the same deposit policy card and filter as the edit page; measured 355.0.
+    "admin/products/new.tsx": 356.6,
     // +0.3 over the default: the type preview's "Bengali System" fallback face.
     // -4.7: theme sections check custom field keys without the value codec; measured 355.2.
     // 2026-10-24: shipping profiles add 0.3 KiB of shared-chunk churn (entry, dialog) that every route pays.
@@ -128,6 +131,8 @@ export const LAZY_ONLY_MODULES = [
   { name: "shell dialog copy", pattern: /\/i18n\/shell-dialogs\.ts$/ },
   { name: "product attribute picker copy", pattern: /\/i18n\/product-attributes\.ts$/, only: ["admin/products/new.tsx", "admin/products/$productId/edit.tsx"] },
   { name: "extra product sections copy", pattern: /\/i18n\/product-sections\.ts$/, only: ["admin/products/new.tsx", "admin/products/$productId/edit.tsx"] },
+  { name: "product deposit policy copy", pattern: /\/i18n\/product-deposit-policy\.ts$/, only: ["admin/products/new.tsx", "admin/products/$productId/edit.tsx"] },
+  { name: "products list deposit policy copy", pattern: /\/i18n\/product-list-deposit-policy\.ts$/, only: ["admin/products/new.tsx", "admin/products/$productId/edit.tsx"] },
   { name: "custom data editor", pattern: /\/custom-fields\/CustomFieldsCard\.tsx$/ },
   { name: "gift card product editor copy", pattern: /\/i18n\/gift-card-product\.ts$/, only: ["admin/products/new.tsx", "admin/products/$productId/edit.tsx"] },
   { name: "gift card order dialogs", pattern: /\/i18n\/gift-card-orders\.ts$|\/orderview\/GiftCardLinesCard\.tsx$/, only: ["admin/orders/$orderId/index.tsx"] },

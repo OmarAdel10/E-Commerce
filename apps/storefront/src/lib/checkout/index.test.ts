@@ -3,6 +3,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { CheckoutConfig } from "./types";
 import type { CheckoutTaxQuote } from "./tax-quote-contract";
+import type { ManualCodDepositQuote } from "@scalius/shared/checkout-payment";
 
 // Mock external dependencies before importing the module under test.
 vi.mock("@/lib/order-success-state", () => ({
@@ -27,6 +28,9 @@ vi.mock("@scalius/shared/checkout-language", () => ({
   formatCheckoutLanguageText: vi.fn((text: string) => text),
   ENGLISH_CHECKOUT_LANGUAGE_DATA: {
     codDepositRequiredText: "COD deposit required",
+    codDepositBalanceText: "Balance on delivery",
+    codDepositPendingNoticeText: "An advance deposit of {deposit} is required. Order stays pending until verified. Remaining {balance} on delivery.",
+    codDepositInstructionsText: "How to pay the deposit:",
     dueNowText: "Due now",
     dueOnDeliveryText: "Due on delivery",
     subtotalText: "Subtotal",
@@ -161,6 +165,10 @@ describe("renderOrderSummaryDetails — COD deposit branch", () => {
     expect(html).toContain(fromMinor(2000, 2));
     expect(html).toContain("Balance due on delivery");
     expect(html).toContain(fromMinor(8000, 2));
+    expect(html).toContain("An advance deposit of");
+    expect(html).toContain("Order stays pending until verified");
+    expect(html).toContain("How to pay the deposit:");
+    expect(html).toContain("Pay on delivery");
   });
 
   it("does not render online-advance rows when COD deposit is present", () => {
@@ -187,5 +195,43 @@ describe("renderOrderSummaryDetails — COD deposit branch", () => {
     const html = container.innerHTML;
     expect(html).not.toContain("COD deposit required");
     expect(html).not.toContain("Balance due on delivery");
+  });
+
+  it("does not render manual COD deposit notice for online payment method", () => {
+    const data = { cartItems: "{}" };
+    renderOrderSummaryDetails(container, data, baseConfig, { ...baseQuote, manualCodDeposit: baseQuote.manualCodDeposit }, "stripe");
+
+    const html = container.innerHTML;
+    expect(html).not.toContain("An advance deposit of");
+    expect(html).not.toContain("Order stays pending until verified");
+    expect(html).not.toContain("How to pay the deposit:");
+  });
+
+  it("renders pending notice with formatted deposit and balance amounts", () => {
+    const data = { cartItems: "{}" };
+    renderOrderSummaryDetails(container, data, baseConfig, { ...baseQuote, manualCodDeposit: baseQuote.manualCodDeposit }, "cod");
+
+    const html = container.innerHTML;
+    expect(html).toContain("৳20");
+    expect(html).toContain("৳80");
+    expect(html).toContain("An advance deposit of");
+    expect(html).toContain("Order stays pending until verified");
+    expect(html).toContain("Remaining");
+    expect(html).toContain("on delivery");
+  });
+
+  it("renders instructions when present and omits when null", () => {
+    const data = { cartItems: "{}" };
+    // With instructions
+    renderOrderSummaryDetails(container, data, baseConfig, { ...baseQuote, manualCodDeposit: { ...(baseQuote.manualCodDeposit as ManualCodDepositQuote), instructions: "Pay bKash" } as never }, "cod");
+    let html = container.innerHTML;
+    expect(html).toContain("How to pay the deposit:");
+    expect(html).toContain("Pay bKash");
+
+    // Without instructions
+    container.innerHTML = "";
+    renderOrderSummaryDetails(container, data, baseConfig, { ...baseQuote, manualCodDeposit: { ...(baseQuote.manualCodDeposit as ManualCodDepositQuote), instructions: null } as never }, "cod");
+    html = container.innerHTML;
+    expect(html).not.toContain("How to pay the deposit:");
   });
 });

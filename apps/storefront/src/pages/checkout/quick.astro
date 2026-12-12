@@ -668,6 +668,18 @@ const secondaryButtonClass =
                       <span>{codDueText({ shippingMethodKind: quote.deliveryMethodKind, requiresShipping: quote.requiresShipping }, copy)}</span>
                       <span class="tabular-nums">{quoteMoney(fromMinor(quote.manualCodDeposit.balanceMinor, quote.decimalPlaces))}</span>
                     </div>
+                    <div class="text-sm text-muted-foreground">
+                      <p>{formatCheckoutLanguageText(copy.codDepositPendingNoticeText, {
+                        deposit: quoteMoney(fromMinor(quote.manualCodDeposit.depositMinor, quote.decimalPlaces)),
+                        balance: quoteMoney(fromMinor(quote.manualCodDeposit.balanceMinor, quote.decimalPlaces)),
+                      })}</p>
+                      {quote.manualCodDeposit.instructions && (
+                        <>
+                          <p class="mt-1 text-sm font-medium text-muted-foreground">{copy.codDepositInstructionsText}</p>
+                          <p class="text-sm whitespace-pre-line break-words">{quote.manualCodDeposit.instructions}</p>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
               </>
