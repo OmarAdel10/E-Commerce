@@ -1,3 +1,4 @@
+import { privateBucket } from "./storage/router";
 import { getDb } from "@scalius/database/client";
 import { runWithReadObserver } from "@scalius/database/read-observer";
 import { createEventWriteObserver } from "./middleware/event-dispatch";
@@ -321,7 +322,7 @@ export const MAINTENANCE_SWEEPS: readonly MaintenanceSweep[] = [
     async run({ db, env, timed }) {
       const cursor = await readMaintenanceCursor(db, "orphan-attachments");
       const orphanAttachments = await timed("conversation_attachment_sweep", () =>
-        sweepOrphanConversationAttachments(db, env.BUCKET, { limit: planLimits().maintenance.orphanAttachmentsPerRun, afterId: cursor.value.rows }),
+        sweepOrphanConversationAttachments(db, privateBucket(env), { limit: planLimits().maintenance.orphanAttachmentsPerRun, afterId: cursor.value.rows }),
       );
       await cursor.save({ rows: orphanAttachments.lastId });
       if (orphanAttachments.scanned > 0) {
@@ -337,7 +338,7 @@ export const MAINTENANCE_SWEEPS: readonly MaintenanceSweep[] = [
     async run({ db, env, timed }) {
       const cursor = await readMaintenanceCursor(db, "digital-uploads");
       const digitalUploads = await timed("digital_upload_sweep", () =>
-        sweepDigitalUploads(db, env.BUCKET, {
+        sweepDigitalUploads(db, privateBucket(env), {
           limit: planLimits().maintenance.digitalUploadsPerState,
           afterUploadingId: cursor.value.uploading,
           afterReplacedId: cursor.value.replaced,
