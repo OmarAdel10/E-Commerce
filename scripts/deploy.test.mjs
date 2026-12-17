@@ -556,3 +556,107 @@ exit 99
     }
   });
 });
+
+describe("Storefront post-deployment verification path", () => {
+  it("warmStorefrontPath verifies '/' not '/health'", async () => {
+    const { warmStorefrontPath } = await import("./deploy.mjs");
+
+    const calledUrls = [];
+    const fetchImpl = async (input) => {
+      calledUrls.push(String(input));
+      return new Response(null, {
+        status: 200,
+        statusText: "OK",
+        headers: {
+          "X-Storefront-Build": "test-build-id",
+          "Cache-Control": "no-cache",
+        },
+      });
+    };
+
+    const result = await warmStorefrontPath(
+      "https://maven.businees.workers.dev",
+      "/",
+      { expectedBuildId: "test-build-id", fetchImpl },
+    );
+
+    expect(result.servedBuildId).toBe("test-build-id");
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls[0]).toBe("https://maven.businees.workers.dev/");
+    expect(calledUrls[0]).not.toContain("/health");
+  });
+
+  it("warmStorefrontPath calls the provided path", async () => {
+    const { warmStorefrontPath } = await import("./deploy.mjs");
+
+    const calledUrls = [];
+    const fetchImpl = async (input) => {
+      calledUrls.push(String(input));
+      return new Response(null, {
+        status: 200,
+        statusText: "OK",
+        headers: {
+          "X-Storefront-Build": "test-build-id",
+          "Cache-Control": "no-cache",
+        },
+      });
+    };
+
+    const result = await warmStorefrontPath(
+      "https://maven.businees.workers.dev",
+      "/health",
+      { expectedBuildId: "test-build-id", fetchImpl },
+    );
+
+    expect(calledUrls[0]).toBe("https://maven.businees.workers.dev/health");
+  });
+
+  it("warmStorefrontPath retries on fetch failure and preserves error behavior", async () => {
+    const { warmStorefrontPath } = await import("./deploy.mjs");
+
+    let attempts = 0;
+    const fetchImpl = async () => {
+      attempts += 1;
+      throw new Error("network error");
+    };
+
+    await expect(
+      warmStorefrontPath(
+        "https://maven.businees.workers.dev",
+        "/",
+        {
+          expectedBuildId: "test-build-id",
+          fetchImpl,
+          maxAttempts: 2,
+          retryDelayMs: 0,
+          timeoutMs: 100,
+        },
+      ),
+    ).rejects.toThrow("Storefront warm verification failed");
+
+    expect(attempts).toBe(2);
+  });
+
+  it("warmStorefrontPath fails when build ID does not match", async () => {
+    const { warmStorefrontPath } = await import("./deploy.mjs");
+
+    const fetchImpl = async () => {
+      return new Response(null, {
+        status: 200,
+        statusText: "OK",
+        headers: {
+          "X-Storefront-Build": "wrong-build-id",
+          "Cache-Control": "no-cache",
+        },
+      });
+    };
+
+    await expect(
+      warmStorefrontPath(
+        "https://maven.businees.workers.dev",
+        "/",
+        { expectedBuildId: "test-build-id", fetchImpl, maxAttempts: 1, retryDelayMs: 0 },
+      ),
+    ).rejects.toThrow("Storefront warm verification failed");
+  });
+});

@@ -140,10 +140,10 @@ const STOREFRONT_DYNAMIC_WARM_LIMIT = 4;
 const STOREFRONT_DYNAMIC_WARM_TIMEOUT_MS = 8_000;
 const STOREFRONT_WARM_CONCURRENCY = 4;
 // Custom-domain routing can trail a 100%-reported Worker deployment briefly.
-// Bound verification at 90 seconds; /health is no-store, so an old health build
-// is route propagation evidence rather than a cache-purge instruction. A live
-// release rehearsal observed a healthy custom-domain update just after the old
-// 30-second bound while Wrangler already reported the new version at 100%.
+// Bound verification at 90 seconds; the homepage is no-store, so a live
+// page response is route propagation evidence rather than a cache-purge instruction.
+// A live release rehearsal observed a healthy custom-domain update just after the
+// old 30-second bound while Wrangler already reported the new version at 100%.
 const STOREFRONT_WARM_MAX_ATTEMPTS = 60;
 const STOREFRONT_WARM_RETRY_DELAY_MS = 1_500;
 const API_READYZ_SAMPLE_COUNT = 4;
@@ -1140,7 +1140,7 @@ async function verifyStorefrontDeploy(options = {}) {
 
   const storefrontUrl = await resolveStorefrontVerificationUrl(options.deploymentUrls);
   console.log("\n▶ Verify live Storefront build propagation");
-  await warmStorefrontPath(storefrontUrl, "/health", { expectedBuildId });
+  await warmStorefrontPath(storefrontUrl, "/", { expectedBuildId });
   await warmStorefrontAfterDeploy(storefrontUrl, options.deploymentUrls?.apiUrl ?? null, expectedBuildId);
 }
 
