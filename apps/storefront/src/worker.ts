@@ -97,8 +97,8 @@ export default class StorefrontGateway extends WorkerEntrypoint<Env> {
     // An app's storefront files (immutable, by release): no page render.
     const extensionFile = await serveExtensionFile(request, this.env);
     if (extensionFile) return extensionFile;
-    // The store's media on its own origin (immutable, from R2 via the API):
-    // no page render, no layout read.
+    // The store's media on its own origin (revalidated via ETag, from R2 via
+    // the API): no page render, no layout read.
     const media = await serveStorefrontMedia(request, {
       env: this.env,
       workerVersion: readWorkerVersion(this.env),

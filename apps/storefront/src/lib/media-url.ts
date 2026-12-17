@@ -21,17 +21,34 @@ import {
   getRuntimeStorefrontUrl,
 } from "./api/runtime";
 
-function normalizeCdnDomain(value: string | null | undefined): string {
+/** Preserve a configured media base path (e.g. `/api/v1/media`), stripping only the scheme and trailing slashes. */
+function normalizeMediaBase(value: string | null | undefined): string {
   const raw = value?.trim();
   if (!raw) return "";
-  return raw.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return raw.replace(/^https?:\/\//i, "").replace(new RegExp("/+$"), "");
 }
 
-const LOOPBACK_CDN_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i;
+/** Host-only normalization for preconnect/CSP aliases. */
+function normalizeCdnHost(value: string | null | undefined): string {
+  const raw = value?.trim();
+  if (!raw) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+const IPV6_LOCALHOST = "\\[::1\\]";
+const LOOPBACK_CDN_HOST = new RegExp(
+  `^(?:localhost|127\\.0\\.0\\.1|${IPV6_LOCALHOST})(?::\\d+)?(?:/|$)`,
+  "i",
+);
 
 /**
- * CDN bases are configured as hosts. Production media is always HTTPS; only a
- * loopback host (local `pnpm dev` serving media from the API) keeps plain HTTP.
+ * Media bases may be hosts or path-bearing URLs. Production media is always
+ * HTTPS; only a loopback host (local `pnpm dev` serving media from the API)
+ * keeps plain HTTP.
  */
 function toCdnBaseUrl(domain: string): string {
   if (!domain) return "";
@@ -75,22 +92,24 @@ function readWindowStringArray(
  * No build-time baking — .dev.vars and .env files do NOT affect this.
  */
 export function getCdnBase(): string {
-  const policyBase = normalizeCdnDomain(getRuntimeImageCdnBaseUrl());
+  const policyBase = normalizeMediaBase(getRuntimeImageCdnBaseUrl());
   if (policyBase) return toCdnBaseUrl(policyBase);
 
-  // SSR: platform media host from the request context
+  // SSR: platform media base (including `/api/v1/media`) from the request context.
   if (import.meta.env.SSR) {
-    const domain = normalizeCdnDomain(getRuntimeCdnDomain());
+    const mediaBase = normalizeMediaBase(getRuntimeMediaUrl());
+    if (mediaBase) return toCdnBaseUrl(mediaBase);
+    const domain = normalizeMediaBase(getRuntimeCdnDomain());
     if (domain) return toCdnBaseUrl(domain);
   }
 
-  // Client-side: injected by Layout.astro into window
-  const windowPolicyBase = normalizeCdnDomain(
+  // Client-side: Layout.astro injects the full base URL into __IMAGE_CDN_BASE_URL__.
+  const windowPolicyBase = normalizeMediaBase(
     readWindowString("__IMAGE_CDN_BASE_URL__"),
   );
   if (windowPolicyBase) return toCdnBaseUrl(windowPolicyBase);
 
-  return toCdnBaseUrl(normalizeCdnDomain(readWindowCdnDomain()));
+  return toCdnBaseUrl(normalizeMediaBase(readWindowCdnDomain()));
 }
 
 export function getCdnCanonicalHostAliases(): string[] {
@@ -99,8 +118,8 @@ export function getCdnCanonicalHostAliases(): string[] {
     ...getRuntimeImageCdnCanonicalHostAliases(),
     ...readWindowStringArray("__IMAGE_CDN_CANONICAL_HOST_ALIASES__"),
   ]) {
-    const host = normalizeCdnDomain(source);
-    if (host) hosts.add(host.toLowerCase());
+    const host = normalizeCdnHost(source);
+    if (host) hosts.add(host);
   }
   return [...hosts];
 }

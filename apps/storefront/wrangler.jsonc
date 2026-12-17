@@ -1,65 +1,58 @@
 {
-	"name": "scalius-storefront",
-	"main": "./src/worker.ts",
-	"compatibility_date": "2026-10-01",
-	"compatibility_flags": [
-		"nodejs_compat",
-		"global_fetch_strictly_public",
-		"disable_nodejs_process_v2"
-	],
-	// No `limits`: the Free config. A Paid deploy (`pnpm run deploy --plan paid`)
-	// adds limits.cpu_ms 30000 to the generated build config (scripts/plan.mjs).
-	// workers_dev: false — Workers only accessible via custom domains, not *.workers.dev
-	"workers_dev": false,
-	"preview_urls": false,
-	"routes": [
-		{
-			"pattern": "storefront.scalius.com",
-			"custom_domain": true
-		}
-	],
-	// Public pages are cached with the Cache API (caches.default) under keys
-	// that include the build ID and this Worker version (binding below).
-	// Dependency proofs are checked against a change frontier at most 1s old.
-	// Workers Cache stays off here: it would bill every page hit twice and
-	// every static asset request. No KV: the storefront reads everything
-	// through BACKEND_API.
-	"version_metadata": {
-		"binding": "CF_VERSION_METADATA"
-	},
-	// Highest-volume, lowest-value logs (page renders): no invocation records
-	// and 10% of invocations keep their console output.
-	"observability": {
-		"enabled": true,
-		"logs": {
-			"invocation_logs": false,
-			"head_sampling_rate": 0.1
-		},
-		"traces": {
-			"enabled": true,
-			"head_sampling_rate": 0.01
-		}
-	},
-	// Use a unique inspector port so admin + storefront can run concurrently
-	"dev": {
-		"inspector_port": 9231
-	},
-	// Static assets binding (required by @astrojs/cloudflare)
-	"assets": {
-		"binding": "ASSETS",
-		"directory": "./dist"
-	},
-	// Service binding to the standalone API worker (was "testdash" monolith)
-	"services": [
-		{
-			"binding": "BACKEND_API",
-			"service": "scalius-api"
-		}
-	]
-	// No `vars`. Runtime configuration (storefront/API/dashboard/media URLs)
-	// lives in the dashboard: Settings > Store details > Web addresses, read through the
-	// BACKEND_API service binding at GET /api/v1/platform. The only installed
-	// secret is SCALIUS_SECRET (`wrangler secret put`). `pnpm check:env` fails
-	// on any `vars` block; `routes[].pattern` above is the public origin used by
-	// scripts/deploy.mjs for post-deploy verification.
+  "name": "maven",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "disable_nodejs_process_v2"
+  ],
+  // No `limits`: the Free config. A Paid deploy (`pnpm run deploy --plan paid`)
+  // adds limits.cpu_ms 30000 to the generated build config (scripts/plan.mjs).
+  // workers_dev: true — Workers accessible via *.workers.dev (maven.businees.workers.dev)
+  "workers_dev": true,
+  "preview_urls": false,
+  // Public pages are cached with the Cache API (caches.default) under keys
+  // that include the build ID and this Worker version (binding below).
+  // Dependency proofs are checked against a change frontier at most 1s old.
+  // Workers Cache stays off here: it would bill every page hit twice and
+  // every static asset request. No KV: the storefront reads everything
+  // through BACKEND_API.
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
+  // Highest-volume, lowest-value logs (page renders): no invocation records
+  // and 10% of invocations keep their console output.
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "invocation_logs": false,
+      "head_sampling_rate": 0.1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  // Use a unique inspector port so admin + storefront can run concurrently
+  "dev": {
+    "inspector_port": 9231
+  },
+  // Static assets binding (required by @astrojs/cloudflare)
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist"
+  },
+  // Service binding to the standalone API worker
+  "services": [
+    {
+      "binding": "BACKEND_API",
+      "service": "api"
+    }
+  ]
+  // No `vars`. Runtime configuration (storefront/API/dashboard/media URLs)
+  // lives in the dashboard: Settings > Store details > Web addresses, read through the
+  // BACKEND_API service binding at GET /api/v1/platform. The only installed
+  // secret is SCALIUS_SECRET (`wrangler secret put`). `pnpm check:env` fails
+  // on any `vars` block; the custom-domain route is no longer used.
 }
