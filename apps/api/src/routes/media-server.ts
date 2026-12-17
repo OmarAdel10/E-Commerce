@@ -25,6 +25,71 @@ function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
   });
 }
 
+/**
+ * Builds the 304 response headers for a HEAD probe (no body, just validators).
+ */
+function headResponseHeaders(head: R2Object): Headers {
+  const etag = head.httpEtag ?? head.etag;
+  const headers = new Headers();
+  headers.set("etag", etag);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Cache-Control", PUBLIC_MEDIA_CACHE_CONTROL);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Length", String(head.size));
+  headers.set(
+    "Content-Type",
+    head.httpMetadata?.contentType ?? "application/octet-stream",
+  );
+  return headers;
+}
+
+/**
+ * Evaluates the `If-Range` header per RFC 7233.
+ * Returns true when a Range request should be honored (206). Returns false
+ * when the validator mismatches or is weak, meaning Range must be ignored
+ * and a full 200 returned.
+ *
+ * When no `If-Range` header is present, Range is honored by default.
+ *
+ * `If-Range` can carry either an ETag or an HTTP-date:
+ * - No header → honor Range
+ * - Strong ETag match → honor Range (byte-identical resource)
+ * - Weak ETag → never honor Range (semantically equivalent but not byte-identical)
+ * - ETag mismatch → ignore Range
+ * - HTTP-date match → honor Range (resource unchanged since that date)
+ * - HTTP-date mismatch → ignore Range
+ */
+function ifRangeMatches(ifRange: string | undefined, etag: string | undefined, uploaded: Date | undefined): boolean {
+  // No If-Range header: honor Range by default
+  if (!ifRange) return true;
+
+  // Try as an ETag first
+  const etagMatch = ifRange.match(/^(W\/)?"([^"]*)"$/);
+  if (etagMatch) {
+    // Weak validators cannot be used with If-Range per HTTP spec
+    if (etagMatch[1]) return false;
+    if (!etag) return false;
+    // etag is quoted (e.g. `"abc"`), etagMatch[2] is unquoted (`abc`)
+    return `"` + etagMatch[2] + `"` === etag;
+  }
+
+  // Try as an HTTP-date validator per RFC 7231
+  const httpDate = new Date(ifRange);
+  if (!isNaN(httpDate.getTime()) && uploaded) {
+    // Validate that the input is actually an HTTP-date by round-tripping
+    // through toUTCString() (RFC 1123 format). Arbitrary ISO dates or other
+    // Date-parseable strings must not be accepted as HTTP-date validators.
+    if (httpDate.toUTCString().toLowerCase() !== ifRange.trim().toLowerCase()) {
+      return false;
+    }
+    // Compare at HTTP-date (whole-second) precision; R2 timestamps may contain
+    // milliseconds while HTTP-date precision is one second.
+    return Math.floor(httpDate.getTime() / 1000) === Math.floor(uploaded.getTime() / 1000);
+  }
+
+  return false;
+}
+
 const storageUnavailable = () =>
   new Response("Media storage is temporarily unavailable.", {
     status: 503,
@@ -69,6 +134,7 @@ async function handleMediaRequest(c: Context<{ Bindings: Env }>) {
   }
 
   const ifNoneMatch = c.req.header("if-none-match");
+  const ifRange = c.req.header("if-range");
   const isHead = c.req.method === "HEAD";
 
   try {
@@ -94,10 +160,40 @@ async function handleMediaRequest(c: Context<{ Bindings: Env }>) {
     }
 
     const rangeRequested = Boolean(c.req.header("range"));
-    const object = (await bucket.get(
-      key,
-      rangeRequested ? { range: c.req.raw.headers } : undefined,
-    )) as RangedR2ObjectBody | R2Object | null;
+
+    // When a Range header is present, check If-Range before deciding whether to
+    // honor the range. Without If-Range, R2 honors Range natively. With If-Range,
+    // we must validate the object's current state first: a strong ETag match or
+    // matching HTTP-date means honor Range; anything else means ignore Range and
+    // return a full 200.
+    let rangeHonored = false;
+    let object: RangedR2ObjectBody | R2Object | null;
+
+    if (rangeRequested) {
+      // Need object metadata (ETag, uploaded date) before deciding on Range.
+      const head = await bucket.head(key);
+      if (!head) return c.notFound();
+
+      const headEtag = head.httpEtag ?? head.etag;
+
+      // If-None-Match takes precedence over If-Range
+      if (ifNoneMatchMatches(ifNoneMatch, headEtag)) {
+        return new Response(null, {
+          status: 304,
+          headers: headResponseHeaders(head),
+        });
+      }
+
+      rangeHonored = ifRangeMatches(ifRange, headEtag, head.uploaded);
+
+      object = await bucket.get(
+        key,
+        rangeHonored ? { range: c.req.raw.headers } : undefined,
+      );
+    } else {
+      object = await bucket.get(key, undefined);
+    }
+
     if (!object || !("body" in object)) return c.notFound();
 
     const etag = object.httpEtag ?? object.etag;
@@ -115,7 +211,7 @@ async function handleMediaRequest(c: Context<{ Bindings: Env }>) {
     const offset = object.range?.offset;
     const length = object.range?.length;
     const ranged =
-      rangeRequested &&
+      rangeHonored &&
       Number.isSafeInteger(offset) &&
       Number.isSafeInteger(length) &&
       offset !== undefined &&

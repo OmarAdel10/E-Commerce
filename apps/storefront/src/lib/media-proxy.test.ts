@@ -230,7 +230,119 @@ describe("storefront media proxy", () => {
     }
   });
 
-  it("serves cache hits and 304s with public headers and forwards validators on lookup", async () => {
+  it("bypasses the cache for range requests and forwards to the API", async () => {
+    const cache = makeCache();
+    const key = mediaCacheKey("https://maven.businees.workers.dev", "v1", "media/photo.jpg");
+    cache.store.set(
+      key,
+      new Response("cached", {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": "6",
+          ETag: '"cached"',
+        },
+      }),
+    );
+    const backend = makeBackend((req) => {
+      expect(req.headers.get("Range")).toBe("bytes=1-2");
+      return new Response("ell", {
+        status: 206,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": "3",
+          "Content-Range": "bytes 1-2/5",
+          ETag: '"api"',
+        },
+      });
+    });
+    const { context: ctx } = context(backend, { cache: cache as never });
+    const response = await serveStorefrontMedia(
+      request("/media/photo.jpg", { headers: { Range: "bytes=1-2" } }),
+      ctx,
+    );
+    expect(response?.status).toBe(206);
+    expect(await response!.text()).toBe("ell");
+    expect(response!.headers.get("Content-Range")).toBe("bytes 1-2/5");
+    expect(backend.fetch).toHaveBeenCalledTimes(1);
+    // Cache must not have been consulted for the range request
+    expect(cache.match).not.toHaveBeenCalled();
+  });
+
+  it("bypasses the cache for conditional requests with If-None-Match and preserves upstream 304", async () => {
+    const cache = makeCache();
+    const key = mediaCacheKey("https://maven.businees.workers.dev", "v1", "media/photo.jpg");
+    cache.store.set(
+      key,
+      new Response("cached", {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": "6",
+          ETag: '"cached"',
+        },
+      }),
+    );
+    const backend = makeBackend(() =>
+      new Response(null, { status: 304, headers: { ETag: '"api"' } }),
+    );
+    const { context: ctx } = context(backend, { cache: cache as never });
+    const response = await serveStorefrontMedia(
+      request("/media/photo.jpg", { headers: { "If-None-Match": '"cached"' } }),
+      ctx,
+    );
+    expect(response?.status).toBe(304);
+    expect(await response!.text()).toBe("");
+    expect(response!.headers.get("ETag")).toBe('"api"');
+    expect(response!.headers.get("Cache-Control")).toBe(REVALIDATING);
+    expect(backend.fetch).toHaveBeenCalledTimes(1);
+    // Cache must not have been consulted for the conditional request
+    expect(cache.match).not.toHaveBeenCalled();
+  });
+
+  it("bypasses the cache for conditional requests with If-Modified-Since and returns upstream response", async () => {
+    const cache = makeCache();
+    const key = mediaCacheKey("https://maven.businees.workers.dev", "v1", "media/photo.jpg");
+    cache.store.set(
+      key,
+      new Response("cached", {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": "6",
+          ETag: '"cached"',
+        },
+      }),
+    );
+    const backend = makeBackend((req) => {
+      expect(req.headers.get("If-Modified-Since")).toBe("Wed, 01 Jan 2026 00:00:00 GMT");
+      return new Response("updated", {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": "7",
+          ETag: '"api"',
+          "Last-Modified": "Wed, 01 Jan 2026 00:00:00 GMT",
+        },
+      });
+    });
+    const { context: ctx } = context(backend, { cache: cache as never });
+    const response = await serveStorefrontMedia(
+      request("/media/photo.jpg", {
+        headers: { "If-Modified-Since": "Wed, 01 Jan 2026 00:00:00 GMT" },
+      }),
+      ctx,
+    );
+    expect(response?.status).toBe(200);
+    expect(await response!.text()).toBe("updated");
+    expect(response!.headers.get("ETag")).toBe('"api"');
+    expect(response!.headers.get("Cache-Control")).toBe(REVALIDATING);
+    expect(backend.fetch).toHaveBeenCalledTimes(1);
+    // Cache must not have been consulted for the conditional request
+    expect(cache.match).not.toHaveBeenCalled();
+  });
+
+  it("serves cache hits with public headers for normal GET requests", async () => {
     const cache = makeCache();
     const key = mediaCacheKey("https://maven.businees.workers.dev", "v1", "media/photo.jpg");
     cache.store.set(
@@ -246,25 +358,11 @@ describe("storefront media proxy", () => {
     );
     const backend = makeBackend();
     const { context: ctx } = context(backend, { cache: cache as never });
-    const response = await serveStorefrontMedia(
-      request("/media/photo.jpg", { headers: { Range: "bytes=1-2" } }),
-      ctx,
-    );
+    const response = await serveStorefrontMedia(request("/media/photo.jpg"), ctx);
     expect(response?.status).toBe(200);
     expect(await response!.text()).toBe("cached");
     expect(response!.headers.get("Cache-Control")).toBe(REVALIDATING);
     expect(backend.fetch).not.toHaveBeenCalled();
-
-    cache.store.set(
-      key,
-      new Response(null, { status: 304, headers: { ETag: '"cached"' } }),
-    );
-    const notModified = await serveStorefrontMedia(
-      request("/media/photo.jpg", { headers: { "If-None-Match": '"cached"' } }),
-      ctx,
-    );
-    expect(notModified?.status).toBe(304);
-    expect(await notModified!.text()).toBe("");
   });
 
   it("maps upstream 404 to not found and upstream errors/binding absence to no-store errors", async () => {

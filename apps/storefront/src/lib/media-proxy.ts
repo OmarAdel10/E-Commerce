@@ -104,9 +104,16 @@ export async function serveStorefrontMedia(
   if (!key) return notFound();
   const head = request.method === "HEAD";
 
+  const rangeRequested = Boolean(request.headers.get("range"));
+  const conditionalRequested = Boolean(
+    request.headers.get("if-none-match") || request.headers.get("if-modified-since"),
+  );
+
   const cache = context.cache === undefined ? defaultCache() : context.cache;
   const cacheKey = cache && context.workerVersion ? mediaCacheKey(url.origin, context.workerVersion, key) : null;
-  if (cache && cacheKey) {
+  // Bypass the data-center cache for range requests and conditional requests so
+  // partial responses and validator-based revalidation always come from the API.
+  if (!rangeRequested && !conditionalRequested && cache && cacheKey) {
     const hit = await cache.match(new Request(cacheKey, { headers: cacheLookupHeaders(request) })).catch(() => undefined);
     if (hit) {
       if (hit.status === 304) {

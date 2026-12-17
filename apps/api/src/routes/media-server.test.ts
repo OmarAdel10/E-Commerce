@@ -113,7 +113,10 @@ describe("public media route", () => {
       }),
     );
     const { env } = makeEnv({
-      media: { head: vi.fn(async () => null), get },
+      media: {
+        head: vi.fn(async () => objectBody("hello")),
+        get,
+      },
     });
     const response = await serveMediaRoute.request(
       "/media/photo.jpg",
@@ -134,7 +137,10 @@ describe("public media route", () => {
   it("falls back to a full 200 when no valid range metadata is returned", async () => {
     const get = vi.fn(async () => objectBody("hello"));
     const { env } = makeEnv({
-      media: { head: vi.fn(async () => null), get },
+      media: {
+        head: vi.fn(async () => objectBody("hello")),
+        get,
+      },
     });
     const response = await serveMediaRoute.request(
       "/media/photo.jpg",
@@ -144,6 +150,199 @@ describe("public media route", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("hello");
     expect(response.headers.get("Content-Length")).toBe("5");
+  });
+
+  it("honors Range when If-Range matches the strong ETag", async () => {
+    const get = vi.fn(async () =>
+      objectBody("ell", {
+        size: 5,
+        range: { offset: 1, length: 3 },
+      }),
+    );
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello")),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": '"abc"',
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", {
+      range: expect.any(Headers),
+    });
+    expect(response.status).toBe(206);
+    expect(await response.text()).toBe("ell");
+    expect(response.headers.get("Content-Range")).toBe("bytes 1-3/5");
+  });
+
+  it("ignores Range when If-Range has a weak ETag", async () => {
+    const get = vi.fn(async () => objectBody("hello"));
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello")),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": 'W/"abc"',
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", undefined);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("hello");
+    expect(response.headers.get("Content-Range")).toBeNull();
+  });
+
+  it("ignores Range when If-Range ETag mismatches", async () => {
+    const get = vi.fn(async () => objectBody("hello"));
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello")),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": '"different"',
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", undefined);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("hello");
+    expect(response.headers.get("Content-Range")).toBeNull();
+  });
+
+  it("honors Range when If-Range HTTP-date matches the object's upload time", async () => {
+    const uploaded = new Date("2026-01-15T10:00:00Z");
+    const get = vi.fn(async () =>
+      objectBody("ell", {
+        size: 5,
+        range: { offset: 1, length: 3 },
+        uploaded,
+      }),
+    );
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello", { uploaded })),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": "Thu, 15 Jan 2026 10:00:00 GMT",
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", {
+      range: expect.any(Headers),
+    });
+    expect(response.status).toBe(206);
+    expect(await response.text()).toBe("ell");
+    expect(response.headers.get("Content-Range")).toBe("bytes 1-3/5");
+  });
+
+  it("ignores Range when If-Range HTTP-date mismatches", async () => {
+    const get = vi.fn(async () => objectBody("hello"));
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello", { uploaded: new Date("2026-01-14T10:00:00Z") })),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": "Thu, 15 Jan 2026 10:00:00 GMT",
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", undefined);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("hello");
+    expect(response.headers.get("Content-Range")).toBeNull();
+  });
+
+  it("honors Range when If-Range HTTP-date matches object uploaded with non-zero milliseconds", async () => {
+    const uploaded = new Date("2026-01-15T10:00:00.123Z");
+    const get = vi.fn(async () =>
+      objectBody("ell", {
+        size: 5,
+        range: { offset: 1, length: 3 },
+        uploaded,
+      }),
+    );
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello", { uploaded })),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": "Thu, 15 Jan 2026 10:00:00 GMT",
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", {
+      range: expect.any(Headers),
+    });
+    expect(response.status).toBe(206);
+    expect(await response.text()).toBe("ell");
+    expect(response.headers.get("Content-Range")).toBe("bytes 1-3/5");
+  });
+
+  it("ignores Range when If-Range is an arbitrary non-HTTP-date string", async () => {
+    const get = vi.fn(async () => objectBody("hello"));
+    const { env } = makeEnv({
+      media: {
+        head: vi.fn(async () => objectBody("hello", { uploaded: new Date("2026-01-15T10:00:00Z") })),
+        get,
+      },
+    });
+    const response = await serveMediaRoute.request(
+      "/media/photo.jpg",
+      {
+        headers: {
+          Range: "bytes=1-3",
+          "If-Range": "2026-01-15T10:00:00.000Z",
+        },
+      },
+      env,
+    );
+    expect(get).toHaveBeenCalledWith("media/photo.jpg", undefined);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("hello");
+    expect(response.headers.get("Content-Range")).toBeNull();
   });
 
   it("returns 404 for private, unknown, and malformed keys without reading private storage", async () => {
