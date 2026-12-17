@@ -35,6 +35,15 @@ interface D1Database {
   exec(query: string): Promise<D1ExecResult>;
 }
 
+interface R2HTTPMetadata {
+  contentType?: string;
+  contentEncoding?: string;
+  contentLanguage?: string;
+  contentDisposition?: string;
+  cacheControl?: string;
+  [key: string]: string | undefined;
+}
+
 interface R2Object {
   key: string;
   version: string;
@@ -42,9 +51,9 @@ interface R2Object {
   etag: string;
   httpEtag: string;
   uploaded: Date;
-  httpMetadata?: Record<string, string>;
+  httpMetadata?: R2HTTPMetadata;
   customMetadata?: Record<string, string>;
-  writeHttpMetadata(headers: Headers): void;
+  writeHttpMetadata(headers: import("@cloudflare/workers-types").Headers): void;
 }
 
 interface R2ObjectBody extends R2Object {
@@ -169,8 +178,10 @@ interface Response {
 interface Env {
   // Service / resource bindings
   DB?: D1Database;
-  // Public media plus sealed agent artifacts under `private/agent-artifacts/`.
-  BUCKET: R2Bucket;
+  // Public media under `media/`
+  MEDIA_BUCKET: R2Bucket;
+  // Private objects under `private/` (digital products, conversations, agent artifacts, plugins)
+  PRIVATE_BUCKET: R2Bucket;
   // Store-scoped keys (src/utils/rate-limit.ts): strict 5/60s, standard 60/60s.
   RL_STRICT: RateLimit;
   RL_STANDARD: RateLimit;
