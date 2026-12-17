@@ -9,6 +9,7 @@
 // after the delete started is a reinstall's and stays.
 
 import type { Database } from "@scalius/database/client";
+import { privateBucket } from "../storage/router";
 import { deleteRemovedAppData, listAppCreatedResources } from "@scalius/core/modules/plugins";
 import { deleteTrashedAppItems } from "../routes/admin/resources-app-content";
 
@@ -22,8 +23,8 @@ export interface AppDataDeleteResult {
   catalogKept: number;
 }
 
-async function deleteAppStorage(env: Env, pluginId: string, startedAt: number): Promise<void> {
-  const bucket = (env as { BUCKET?: R2Bucket }).BUCKET;
+export async function deleteAppStorage(env: Env, pluginId: string, startedAt: number): Promise<void> {
+  const bucket = privateBucket(env);
   if (!bucket || typeof bucket.list !== "function") return;
   const prefix = `private/plugins/${pluginId}/`;
   try {

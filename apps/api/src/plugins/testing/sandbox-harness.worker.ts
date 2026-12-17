@@ -13,7 +13,8 @@ import type { PluginBridgeEnvironment } from "../bridge";
 
 interface HarnessBindings {
   DB_PROXY: { fetch(input: string, init?: RequestInit): Promise<Response> };
-  BUCKET: R2Bucket;
+  MEDIA_BUCKET: R2Bucket;
+  PRIVATE_BUCKET: R2Bucket;
   LOADER: WorkerLoader;
   CREDENTIAL_ENCRYPTION_KEY: string;
 }
