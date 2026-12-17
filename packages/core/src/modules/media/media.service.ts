@@ -749,7 +749,7 @@ export async function permanentlyDeleteMediaFile(
     )) {
         throw new ConflictError("Move current media to trash before deleting it permanently.");
     }
-    await deleteFile(current.objectKey, bucket);
+    await deleteFile(current.objectKey, { MEDIA_BUCKET: bucket });
     await deleteMediaVariants(current.objectKey, current.variantWidth, bucket);
     const finalized = await db.update(media).set({
         status: "deleted",

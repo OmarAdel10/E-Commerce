@@ -110,7 +110,8 @@ export function createEvalStore(): EvalStore {
     AGENT_TOKEN_PEPPER: "agent-eval-pepper",
     CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
     RL_STANDARD: { limit: async () => ({ success: true }) },
-    BUCKET: memoryBucket(),
+    MEDIA_BUCKET: memoryBucket(),
+    PRIVATE_BUCKET: memoryBucket(),
   } as unknown as Env;
   const ctx = {
     waitUntil: (promise: Promise<unknown>) => { background.push(promise); },

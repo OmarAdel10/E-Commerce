@@ -1,3 +1,4 @@
+import { privateBucket } from "../storage/router";
 import { getDb } from "@scalius/database/client";
 import type {
   AgentArtifactOutput,
@@ -171,7 +172,7 @@ async function stageAgentArtifactInternal(
   }
   if (bytes.byteLength < 1 || bytes.byteLength !== total) {
     try {
-      await env.BUCKET.delete(r2Key);
+      await privateBucket(env).delete(r2Key);
     } catch {
       // Best-effort cleanup of an invalid generated artifact.
     }
@@ -183,7 +184,7 @@ async function stageAgentArtifactInternal(
   }
   if (declaredLength !== null && bytes.byteLength !== Number(declaredLength)) {
     try {
-      await env.BUCKET.delete(r2Key);
+      await privateBucket(env).delete(r2Key);
     } catch {
       // Best-effort cleanup of a truncated or overlong generated artifact.
     }
@@ -198,10 +199,10 @@ async function stageAgentArtifactInternal(
     // The sealed private object is never served directly. The relational handle
     // is the authority for response type, filename, digest, size, and expiry,
     // so avoid duplicating untrusted response metadata into R2 object metadata.
-    await env.BUCKET.put(r2Key, await sealAgentArtifact(env, r2Key, bytes));
+    await privateBucket(env).put(r2Key, await sealAgentArtifact(env, r2Key, bytes));
   } catch {
     try {
-      await env.BUCKET.delete(r2Key);
+      await privateBucket(env).delete(r2Key);
     } catch {
       // Best-effort cleanup of a failed or partial write.
     }
@@ -237,7 +238,7 @@ async function stageAgentArtifactInternal(
     };
   } catch (error) {
     try {
-      await env.BUCKET.delete(r2Key);
+      await privateBucket(env).delete(r2Key);
     } catch {
       // An unreferenced object contains only generated artifact bytes and is
       // unreachable. Bucket lifecycle cleanup remains a secondary safety net.
@@ -276,14 +277,14 @@ export async function stageAgentArtifact(
  * unavailable object never stops later deletions.
  */
 export async function deleteAgentArtifactObjects(
-  env: Pick<Env, "BUCKET">,
+  env: Pick<Env, "PRIVATE_BUCKET">,
   candidates: ReadonlyArray<{ id: string; r2Key: string }>,
 ): Promise<{ deletedIds: string[]; failed: number }> {
   const deletedIds: string[] = [];
   let failed = 0;
   for (const candidate of candidates) {
     try {
-      await env.BUCKET.delete(candidate.r2Key);
+      await privateBucket(env).delete(candidate.r2Key);
       deletedIds.push(candidate.id);
     } catch {
       failed += 1;

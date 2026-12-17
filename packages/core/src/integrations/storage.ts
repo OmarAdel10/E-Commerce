@@ -7,7 +7,6 @@ import { ValidationError, ServiceUnavailableError } from "@scalius/core/errors";
 import {
   MEDIA_MULTIPART_MAX_PARTS,
   MEDIA_MULTIPART_PART_SIZE_BYTES,
-  MEDIA_POLICY,
   MEDIA_SIGNATURE_READ_BYTES,
   getMediaPolicy,
   validateMediaFileMetadata,
@@ -15,10 +14,16 @@ import {
   type SupportedMediaMimeType,
 } from "@scalius/shared/media-policy";
 import {
-  MEDIA_VARIANT_MAX_WIDTH,
   mediaVariantObjectKey,
   mediaVariantWidths,
 } from "@scalius/shared/media-variants";
+import {
+  assertPublicMediaKey,
+  normalizeStorageObjectKey,
+  resolveBucketForKey,
+  storageClassForKey,
+  type R2Bucket as RoutingR2Bucket,
+} from "./storage-routing";
 
 // Configuration constants
 const UPLOAD_TIMEOUT = 30_000; // 30 s
@@ -26,8 +31,9 @@ const CUSTOM_METADATA_MAX_ENTRIES = 16;
 const CUSTOM_METADATA_MAX_KEY_LENGTH = 64;
 const CUSTOM_METADATA_MAX_VALUE_LENGTH = 512;
 const CUSTOM_METADATA_APP_BUDGET_BYTES = 4 * 1024;
-const OBJECT_KEY_MAX_LENGTH = 320;
 const MULTIPART_UPLOAD_ID_MAX_LENGTH = 512;
+const PUBLIC_MEDIA_CACHE_CONTROL = "public, max-age=0, must-revalidate";
+const APPROVED_MEDIA_ENDPOINT_ORIGIN = "https://api.businees.workers.dev";
 const MULTIPART_ETAG_MAX_LENGTH = 256;
 
 // ---------------------------------------------------------------------------
@@ -52,7 +58,7 @@ export function withPublicMediaUrl<T>(
 
 export function getPublicMediaUrl(baseUrl: string, key: string): string {
   const normalizedBase = trimTrailingCharacter(baseUrl.trim(), "/");
-  const validatedKey = validateMediaObjectKey(key);
+  const validatedKey = assertPublicMediaKey(key);
   return normalizedBase ? `${normalizedBase}/${validatedKey}` : validatedKey;
 }
 
@@ -147,53 +153,12 @@ function boundedCustomMetadata(
   return output;
 }
 
-const MEDIA_VARIANT_KEY = /^(.+)\/([1-9]\d{0,3})\.webp$/u;
-
-/** True for `<original object key>/<width>.webp` rendition keys. */
-function isMediaVariantObjectKey(key: string): boolean {
-  const match = MEDIA_VARIANT_KEY.exec(key);
-  if (!match || Number(match[2]) > MEDIA_VARIANT_MAX_WIDTH) return false;
-  try {
-    validateMediaObjectKey(match[1]!);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+/** Validate a public media key (`media/…`) and its extension/MIME policy. */
 export function validateMediaObjectKey(
   value: string,
   expectedMimeType?: SupportedMediaMimeType,
 ): string {
-  const key = value.trim();
-  if (
-    (!expectedMimeType || expectedMimeType === "image/webp") &&
-    isMediaVariantObjectKey(key)
-  ) {
-    return key;
-  }
-  if (
-    key.length === 0 ||
-    key.length > OBJECT_KEY_MAX_LENGTH ||
-    key.startsWith("/") ||
-    key.endsWith("/") ||
-    key.includes("..") ||
-    key.includes("//") ||
-    !/^[A-Za-z0-9][A-Za-z0-9/_-]*\.[A-Za-z0-9]{1,10}$/u.test(key)
-  ) {
-    throw new ValidationError("Media storage key is invalid.");
-  }
-
-  const extension = key.split(".").pop()?.toLowerCase() ?? "";
-  const policy = expectedMimeType
-    ? MEDIA_POLICY[expectedMimeType]
-    : Object.values(MEDIA_POLICY).find((candidate) =>
-        candidate.extensions.some((value) => value === extension),
-      );
-  if (!policy || !policy.extensions.some((value) => value === extension)) {
-    throw new ValidationError("Media storage key extension is invalid.");
-  }
-  return key;
+  return assertPublicMediaKey(value, expectedMimeType);
 }
 
 function validatedObjectKey(
@@ -346,7 +311,7 @@ export async function uploadFile(
   const uploadPromise = r2.put(key, fileBuffer, {
     httpMetadata: {
       contentType: media.mimeType,
-      cacheControl: "public, max-age=31536000, immutable",
+      cacheControl: PUBLIC_MEDIA_CACHE_CONTROL,
     },
     customMetadata: objectMetadata({
       filename: media.filename,
@@ -431,7 +396,7 @@ export async function createMediaMultipartUpload(
     const upload = await r2.createMultipartUpload(key, {
       httpMetadata: {
         contentType: media.mimeType,
-        cacheControl: "public, max-age=31536000, immutable",
+        cacheControl: PUBLIC_MEDIA_CACHE_CONTROL,
       },
       customMetadata: objectMetadata({
         filename: media.filename,
@@ -611,7 +576,7 @@ export async function putMediaVariant(
     await r2.put(key, body, {
       httpMetadata: {
         contentType: "image/webp",
-        cacheControl: "public, max-age=31536000, immutable",
+        cacheControl: PUBLIC_MEDIA_CACHE_CONTROL,
       },
     });
   } catch {
@@ -637,43 +602,96 @@ export async function deleteMediaVariants(
   }
 }
 
+export interface StorageBucketBindings {
+  MEDIA_BUCKET?: R2Bucket;
+  PRIVATE_BUCKET?: R2Bucket;
+}
+
+function isBucketBindings(
+  value: R2Bucket | StorageBucketBindings,
+): value is StorageBucketBindings {
+  return "MEDIA_BUCKET" in value || "PRIVATE_BUCKET" in value;
+}
+
 /**
- * Delete a file from Cloudflare R2.
+ * Delete an object from Cloudflare R2. The validated key prefix selects the
+ * bucket; callers cannot route private keys into the public bucket (or vice
+ * versa) by passing a single bucket binding.
  */
 export async function deleteFile(
   key: string,
-  bucket?: R2Bucket,
+  target?: StorageBucketBindings | R2Bucket,
 ): Promise<void> {
-  const r2 = requireBucket(bucket);
+  const normalizedKey = normalizeStorageObjectKey(key);
+  const storageClass = storageClassForKey(normalizedKey);
+  let resolvedBucket: R2Bucket;
+
+  if (!target) {
+    resolvedBucket = resolveBucketForKey(normalizedKey, {}) as unknown as R2Bucket;
+  } else if (isBucketBindings(target)) {
+    resolvedBucket = resolveBucketForKey(normalizedKey, {
+      MEDIA_BUCKET: target.MEDIA_BUCKET as unknown as RoutingR2Bucket,
+      PRIVATE_BUCKET: target.PRIVATE_BUCKET as unknown as RoutingR2Bucket,
+    }) as unknown as R2Bucket;
+  } else if (storageClass === "public") {
+    // Legacy single-bucket callers may only delete public media. Private keys
+    // always require explicit bucket routing so they can never hit MEDIA_BUCKET.
+    resolvedBucket = target;
+  } else {
+    throw new ValidationError(
+      "Private storage keys require bucket bindings for deleteFile().",
+    );
+  }
 
   try {
-    await r2.delete(key);
+    await resolvedBucket.delete(normalizedKey);
   } catch {
     throw new ServiceUnavailableError("Media storage is temporarily unavailable.");
   }
 }
 
 /**
- * Extract the R2 object key from a full public URL.
+ * Extract the public media object key from a full URL on the approved Maven
+ * API media endpoint. Returns null for private/unknown keys and malformed,
+ * traversal, or encoded URLs.
  */
 export function extractKeyFromUrl(url: string): string | null {
-  const raw = url.trim();
-  if (!raw) return null;
+  if (typeof url !== "string" || !url || url !== url.trim()) return null;
+  const raw = url;
+  if (raw.includes("?") || raw.includes("#")) return null;
+  if (/[\s\\%\u0000-\u001f\u007f]/.test(raw)) return null;
 
-  const fromPathname = (pathname: string): string | null => {
-    const mediaRouteMarker = "/api/v1/media/";
-    const mediaRouteIndex = pathname.indexOf(mediaRouteMarker);
-    if (mediaRouteIndex >= 0) {
-      const key = pathname.slice(mediaRouteIndex + mediaRouteMarker.length);
-      return key || null;
-    }
-
-    return pathname.replace(/^\/+/, "") || null;
-  };
-
+  let parsed: URL;
   try {
-    return fromPathname(new URL(raw).pathname);
+    parsed = new URL(raw);
   } catch {
-    return raw.replace(/^\/+/, "") || null;
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.origin !== APPROVED_MEDIA_ENDPOINT_ORIGIN ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    return null;
+  }
+
+  const schemeEnd = raw.indexOf("://");
+  const pathStart = raw.indexOf("/", schemeEnd + 3);
+  const rawPath = pathStart >= 0 ? raw.slice(pathStart) : "";
+  const routePrefix = "/api/v1/media/";
+  if (!rawPath.startsWith(`${routePrefix}media/`)) return null;
+
+  const rawKey = rawPath.slice(routePrefix.length);
+  const rawSegments = rawPath.slice(1).split("/");
+  if (rawSegments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return null;
+  }
+  try {
+    return assertPublicMediaKey(rawKey);
+  } catch {
+    return null;
   }
 }

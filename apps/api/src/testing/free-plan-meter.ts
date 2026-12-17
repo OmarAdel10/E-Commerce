@@ -430,8 +430,8 @@ export function meterService<T extends object>(binding: T, counters: () => FreeP
 // ── The meter ───────────────────────────────────────────────────────────────
 
 export interface FreePlanMeter {
-  /** Spread into an `Env`: DB, BUCKET and the two rate limiters. */
-  readonly bindings: Pick<Env, "DB" | "BUCKET" | "RL_STRICT" | "RL_STANDARD">;
+  /** Spread into an `Env`: DB, MEDIA_BUCKET, PRIVATE_BUCKET and the two rate limiters. */
+  readonly bindings: Pick<Env, "DB" | "MEDIA_BUCKET" | "PRIVATE_BUCKET" | "RL_STRICT" | "RL_STANDARD">;
   /** `caches.default` for the duration of every measurement. */
   readonly cache: MeteredCache;
   /**
@@ -485,7 +485,8 @@ export function createFreePlanMeter(options: CreateFreePlanMeterOptions): FreePl
   const scan = options.sqlite ? createScanEstimator(options.sqlite) : undefined;
   const bindings = {
     DB: meterD1(options.d1, counters, clock, scan),
-    BUCKET: meterR2(counters),
+    MEDIA_BUCKET: meterR2(counters),
+    PRIVATE_BUCKET: meterR2(counters),
     RL_STRICT: limiter,
     RL_STANDARD: limiter,
   } as unknown as FreePlanMeter["bindings"];

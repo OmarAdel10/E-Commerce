@@ -1,3 +1,4 @@
+import { mediaBucket } from "../../storage/router";
 // Apps manage the catalogue content they created (operation-registry/README.md):
 // `dashboard.resources.app_content.delete` permanently deletes trashed
 // products, categories, brands, collections and media files that the calling
@@ -124,7 +125,7 @@ async function deleteOne(
       await bulkDeleteCollections(db, [item.id], true);
       return;
     case "media":
-      await permanentlyDeleteMediaFile(db, item.id, revision!, env.BUCKET);
+      await permanentlyDeleteMediaFile(db, item.id, revision!, mediaBucket(env));
       return;
   }
 }

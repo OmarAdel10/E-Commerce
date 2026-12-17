@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 // Signed-in buyer warranty routes (Wave B design §5.2, §7.1): the account's
 // warranties (active first, with the latest claim), photos for a claim that is
 // about to be opened, and opening a claim. The claim thread then lives in the
@@ -75,7 +76,7 @@ app.openapi(createRoute({
   const form = await readAttachmentForm(c);
   await enforceBuyerWriteLimits(c, "upload", { customerId: customer });
   const image = await readAttachmentImage(form);
-  const staged = await stageWarrantyClaimAttachment(c.get("db"), c.env.BUCKET, {
+  const staged = await stageWarrantyClaimAttachment(c.get("db"), privateBucket(c.env), {
     warrantyId: c.req.valid("param").id,
     clientKey: formText(form, "clientKey") ?? "",
     actor: { kind: "customer", customerId: customer },

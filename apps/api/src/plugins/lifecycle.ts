@@ -1,3 +1,4 @@
+import { privateBucket } from "../storage/router";
 // Installation lifecycle with the plugin's hooks (packages/plugin-sdk/docs/apps.md,
 // "Lifecycle"). Plugin code runs only under an approved grant, so:
 //
@@ -210,7 +211,7 @@ export function pluginRollbackKey(pluginId: string): string {
 
 async function saveRollbackPoint(env: Env, previous: PluginInstallation): Promise<void> {
   try {
-    await env.BUCKET.put(pluginRollbackKey(previous.pluginId), JSON.stringify(previous), { httpMetadata: { contentType: "application/json" } });
+    await privateBucket(env).put(pluginRollbackKey(previous.pluginId), JSON.stringify(previous), { httpMetadata: { contentType: "application/json" } });
   } catch {
     console.warn(`[plugins] ${previous.pluginId} rollback point not saved`);
   }
@@ -219,7 +220,7 @@ async function saveRollbackPoint(env: Env, previous: PluginInstallation): Promis
 /** Puts back the release saved when the update started waiting; null when none matches. */
 async function rollBackApprovedUpdate(context: LifecycleContext, installation: PluginInstallation, failure: string): Promise<PluginInstallation | null> {
   try {
-    const object = await context.env.BUCKET.get(pluginRollbackKey(installation.pluginId));
+    const object = await privateBucket(context.env).get(pluginRollbackKey(installation.pluginId));
     if (!object || !("arrayBuffer" in object)) return null;
     const previous = JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as PluginInstallation;
     if (previous.pluginId !== installation.pluginId || previous.version === installation.version) return null;

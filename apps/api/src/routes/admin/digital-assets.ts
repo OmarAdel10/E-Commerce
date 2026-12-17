@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 // Dashboard digital-goods routes (admin catalog family, Wave B design §3.5,
 // §7.2): a product's files and licence-key pools (mounted at /admin/products),
 // multipart uploads and key pools (/admin/digital-assets), and what an order
@@ -163,7 +164,7 @@ adminProductDigitalAssetRoutes.openapi(createRoute({
         ...assetErrorResponses,
     },
 }), async (c) => {
-    const result = await createDigitalAsset(c.get("db"), c.env.BUCKET, c.req.valid("param").id, c.req.valid("json"));
+    const result = await createDigitalAsset(c.get("db"), privateBucket(c.env), c.req.valid("param").id, c.req.valid("json"));
     return created(c, result);
 });
 
@@ -211,7 +212,7 @@ adminDigitalAssetRoutes.openapi(createRoute({
         200: { description: "Deleted", content: { "application/json": { schema: successEnvelope(z.object({ deleted: z.literal(true) })) } } },
         ...assetErrorResponses,
     },
-}), async (c) => ok(c, await deleteDigitalAsset(c.get("db"), c.env.BUCKET, c.req.valid("param").id)));
+}), async (c) => ok(c, await deleteDigitalAsset(c.get("db"), privateBucket(c.env), c.req.valid("param").id)));
 
 // ─── Uploads ─────────────────────────────────────────────────────────────
 
@@ -231,7 +232,7 @@ adminDigitalAssetRoutes.openapi(createRoute({
         ...assetErrorResponses,
     },
 }), async (c) => created(c, {
-    upload: await startDigitalAssetUpload(c.get("db"), c.env.BUCKET, c.req.valid("param").id, c.req.valid("json")),
+    upload: await startDigitalAssetUpload(c.get("db"), privateBucket(c.env), c.req.valid("param").id, c.req.valid("json")),
 }));
 
 adminDigitalAssetRoutes.openapi(createRoute({
@@ -300,7 +301,7 @@ adminDigitalAssetRoutes.openapi(createRoute({
         stream = await new Response(body).arrayBuffer();
         if (stream.byteLength !== size) throw new ValidationError("The part doesn't match its Content-Length.");
     }
-    return ok(c, await uploadDigitalAssetPart(c.get("db"), c.env.BUCKET, { assetId: id, uploadId, partNumber, size, body: stream }));
+    return ok(c, await uploadDigitalAssetPart(c.get("db"), privateBucket(c.env), { assetId: id, uploadId, partNumber, size, body: stream }));
 });
 
 adminDigitalAssetRoutes.openapi(createRoute({
@@ -317,7 +318,7 @@ adminDigitalAssetRoutes.openapi(createRoute({
     },
 }), async (c) => {
     const { id, uploadId } = c.req.valid("param");
-    return ok(c, { asset: await completeDigitalAssetUpload(c.get("db"), c.env.BUCKET, { assetId: id, uploadId }) });
+    return ok(c, { asset: await completeDigitalAssetUpload(c.get("db"), privateBucket(c.env), { assetId: id, uploadId }) });
 });
 
 // ─── Licence keys ────────────────────────────────────────────────────────

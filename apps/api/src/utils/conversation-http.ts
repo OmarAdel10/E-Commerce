@@ -1,3 +1,4 @@
+import { bucketForStorageKey } from "../storage/router";
 // HTTP helpers shared by the buyer and staff conversation routes (Wave A §4.3):
 // buyer write limits (C8), image upload checks and private attachment
 // serving (C7). Logs carry ids only; bodies, contacts and receipt proof never
@@ -92,7 +93,7 @@ export async function serveConversationAttachment(
   env: Env,
   attachment: { r2Key: string; mediaType: string; sizeBytes: number },
 ): Promise<Response> {
-  const object = await env.BUCKET.get(attachment.r2Key);
+  const object = await bucketForStorageKey(env, attachment.r2Key).get(attachment.r2Key);
   if (!object || !("body" in object) || !object.body) {
     return new Response(JSON.stringify({ success: false, error: { code: "not_found", message: "Attachment not found" } }), {
       status: 404,

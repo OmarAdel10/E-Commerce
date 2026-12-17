@@ -28,7 +28,7 @@ export const ALLOWED_WRANGLER_VARS = Object.freeze({
 // what Workers Free allows.
 export const ALLOWED_RESOURCE_BINDINGS = Object.freeze({
   kv_namespaces: Object.freeze([]),
-  r2_buckets: Object.freeze(["BUCKET"]),
+  r2_buckets: Object.freeze(["MEDIA_BUCKET", "PRIVATE_BUCKET"]),
   ratelimits: Object.freeze(["RL_STRICT", "RL_STANDARD"]),
   queue_producers: Object.freeze([]),
   queue_consumers: Object.freeze([]),
@@ -83,7 +83,7 @@ export function collectResourceBindingViolations(configPath, config) {
         ? `A Worker has no Images binding (billed per unique transformation); the dashboard browser and the CLI encode renditions.`
         : ALLOWED_RESOURCE_BINDINGS[kind].length === 0
         ? `A store has none of these; keep the work in durable rows instead.`
-        : `Only ${ALLOWED_RESOURCE_BINDINGS[kind].join(", ")} may exist; share them by key prefix instead.`),
+        : `Only ${ALLOWED_RESOURCE_BINDINGS[kind].join(", ")} may exist; use the centralized resolver for public/private routing.`),
     ];
   });
 }

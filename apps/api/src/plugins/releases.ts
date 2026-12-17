@@ -1,3 +1,4 @@
+import { privateBucket } from "../storage/router";
 import { trimTrailingCharacter } from "@scalius/shared/text-scan";
 // App releases from a registry or an uploaded package (packages/plugin-sdk/docs/apps.md,
 // "Registry"): download, verify, store, then install or update. Every release
@@ -231,22 +232,22 @@ export async function verifyRelease(input: VerifyReleaseInput): Promise<PluginRe
 /** Stores a verified release's bundle and images in R2 (private prefix), where the sandbox loader and the image route read them. */
 export async function storeRelease(env: Env, release: PluginRelease): Promise<void> {
   const { manifest, sha256 } = release;
-  await env.BUCKET.put(pluginBundleKey(manifest.id, manifest.version, sha256), release.code, {
+  await privateBucket(env).put(pluginBundleKey(manifest.id, manifest.version, sha256), release.code, {
     httpMetadata: { contentType: "text/javascript" },
   });
   for (const [path, bytes] of release.assets) {
-    await env.BUCKET.put(pluginAssetKey(manifest.id, manifest.version, sha256, path), bytes);
+    await privateBucket(env).put(pluginAssetKey(manifest.id, manifest.version, sha256, path), bytes);
   }
   if (release.storefront.size > 0) {
     // The files first, then their index: the file route serves nothing until the index names it.
     const digests: Record<string, string> = {};
     for (const [path, bytes] of release.storefront) {
-      await env.BUCKET.put(pluginStorefrontFileKey(manifest.id, manifest.version, sha256, path), bytes, {
+      await privateBucket(env).put(pluginStorefrontFileKey(manifest.id, manifest.version, sha256, path), bytes, {
         httpMetadata: { contentType: storefrontFileContentType(path) ?? "application/octet-stream" },
       });
       digests[path] = await sha256Hex(bytes);
     }
-    await env.BUCKET.put(pluginStorefrontIndexKey(manifest.id, manifest.version, sha256), JSON.stringify(digests), {
+    await privateBucket(env).put(pluginStorefrontIndexKey(manifest.id, manifest.version, sha256), JSON.stringify(digests), {
       httpMetadata: { contentType: "application/json" },
     });
   }

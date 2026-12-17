@@ -1,3 +1,4 @@
+import { mediaBucket } from "../../storage/router";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { created, noContent, ok } from "../../utils/api-response";
 import {
@@ -150,7 +151,7 @@ const initiateRoute = createRoute({
         503: serviceUnavailableResponse,
     },
 });
-app.openapi(initiateRoute, async (c) => created(c, { session: await initiateMediaUpload(c.get("db"), c.req.valid("json"), c.env.BUCKET) }));
+app.openapi(initiateRoute, async (c) => created(c, { session: await initiateMediaUpload(c.get("db"), c.req.valid("json"), mediaBucket(c.env)) }));
 
 const importUrlRoute = createRoute({
     method: "post",
@@ -174,7 +175,7 @@ app.openapi(importUrlRoute, async (c) => {
     const input = c.req.valid("json");
     const file = await importMediaFromUrl({
         db: c.get("db"),
-        bucket: c.env.BUCKET,
+        bucket: mediaBucket(c.env),
         sourceUrl: input.sourceUrl,
         filename: input.filename,
         folderId: input.folderId,
@@ -250,7 +251,7 @@ app.openapi(uploadPartRoute, async (c) => {
         signatureBytes: partNumber === 1
             ? value.slice(0, Math.min(declaredLength, MEDIA_SIGNATURE_READ_BYTES))
             : undefined,
-    }, c.env.BUCKET));
+    }, mediaBucket(c.env)));
 });
 
 const completeRoute = createRoute({
@@ -268,7 +269,7 @@ const completeRoute = createRoute({
     },
 });
 app.openapi(completeRoute, async (c) => {
-    const file = await completeMediaUpload(c.get("db"), c.req.valid("param").id, c.env.BUCKET);
+    const file = await completeMediaUpload(c.get("db"), c.req.valid("param").id, mediaBucket(c.env));
     return ok(c, { file: fileWire(file) });
 });
 
@@ -282,7 +283,7 @@ const abortRoute = createRoute({
     responses: { 204: noContentResponse, ...mediaErrorResponses, 503: serviceUnavailableResponse },
 });
 app.openapi(abortRoute, async (c) => {
-    await abortMediaUpload(c.get("db"), c.req.valid("param").id, c.env.BUCKET);
+    await abortMediaUpload(c.get("db"), c.req.valid("param").id, mediaBucket(c.env));
     return noContent(c);
 });
 
@@ -300,7 +301,7 @@ const reconcileRoute = createRoute({
         ...mediaErrorResponses,
     },
 });
-app.openapi(reconcileRoute, async (c) => ok(c, await reconcileExpiredMediaUploads(c.get("db"), c.env.BUCKET, c.req.valid("query").limit)));
+app.openapi(reconcileRoute, async (c) => ok(c, await reconcileExpiredMediaUploads(c.get("db"), mediaBucket(c.env), c.req.valid("query").limit)));
 
 const getMediaRoute = createRoute({
     method: "get",
@@ -376,7 +377,7 @@ const saveVariantsRoute = createRoute({
 app.openapi(saveVariantsRoute, async (c) => {
     const db = c.get("db");
     const id = c.req.valid("param").id;
-    const file = await saveMediaVariants(db, id, await readMediaVariantsForm(c.req), c.env.BUCKET);
+    const file = await saveMediaVariants(db, id, await readMediaVariantsForm(c.req), mediaBucket(c.env));
 
     return ok(c, { file: fileWire(file) });
 });
@@ -395,7 +396,7 @@ const originalRoute = createRoute({
     },
 });
 app.openapi(originalRoute, async (c) => {
-    const file = await readMediaOriginal(c.get("db"), c.req.valid("param").id, c.env.BUCKET);
+    const file = await readMediaOriginal(c.get("db"), c.req.valid("param").id, mediaBucket(c.env));
     return new Response(file.body, {
         headers: {
             "Content-Type": file.mimeType,
@@ -440,7 +441,7 @@ const permanentDeleteRoute = createRoute({
     responses: { 204: noContentResponse, ...mediaErrorResponses, 503: serviceUnavailableResponse },
 });
 app.openapi(permanentDeleteRoute, async (c) => {
-    await permanentlyDeleteMediaFile(c.get("db"), c.req.valid("param").id, c.req.valid("query").expectedRevision, c.env.BUCKET);
+    await permanentlyDeleteMediaFile(c.get("db"), c.req.valid("param").id, c.req.valid("query").expectedRevision, mediaBucket(c.env));
     return noContent(c);
 });
 

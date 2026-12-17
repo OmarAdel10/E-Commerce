@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 // The sandbox loader (Workers Paid, `env.LOADER`): each plugin version runs in
 // its own Dynamic Worker isolate, cached by `<id>:<version>:<sha256>`. The
 // isolate holds the generated wrapper and the plugin bundle from R2; its
@@ -58,7 +59,7 @@ export class SandboxLoader implements PluginLoader {
       throw new PluginLoadError("Sandboxed plugins need Workers Paid with the plugin sandbox enabled (pnpm run deploy --plugin-sandbox).", false);
     }
     const { installation, invocation } = target;
-    const bucket = this.env.BUCKET;
+    const bucket = privateBucket(this.env);
     const buyerUi = invocation.kind === "function" && invocation.point === "buyer.ui";
     const isolateId = `${installation.pluginId}:${installation.version}:${installation.bundleSha256}${buyerUi ? ":buyer-ui" : ""}`;
     // The callback runs only when no warm isolate holds this version; its

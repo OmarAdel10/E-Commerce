@@ -384,16 +384,25 @@ const mediaSettings = layoutData?.media;
 // the fallback when the merchant has not configured one.
 const configuredCdnBase =
   mediaSettings?.canonicalCdnUrl?.trim() || getRuntimeMediaUrl() || "";
-const cdnDomainUrl = configuredCdnBase
-  .replace(/^https?:\/\//, "")
-  .replace(/\/$/, "");
+const cdnDomainUrl = (() => {
+  const raw = configuredCdnBase.trim();
+  if (!raw) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).host.toLowerCase();
+  } catch {
+    return "";
+  }
+})();
 const imageCdnAliases = (mediaSettings?.canonicalHostAliases ?? [])
-  .map((host) =>
-    host
-      .replace(/^https?:\/\//, "")
-      .replace(/\/$/, "")
-      .toLowerCase(),
-  )
+  .map((host) => {
+    const raw = host.trim();
+    if (!raw) return "";
+    try {
+      return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).host.toLowerCase();
+    } catch {
+      return "";
+    }
+  })
   .filter(Boolean);
 
 const apiOrigin = publicApiUrl ? new URL(publicApiUrl).origin : null;
@@ -410,7 +419,7 @@ const runtimeGlobalsScript = [
   'document.cookie.split(";").some(function(c){return c.trim()==="cs_auth=1"})&&document.documentElement.setAttribute("data-scalius-signed-in","");',
   `window.__API_BASE_URL__=${serializeJsonForInlineScript(publicApiUrl)};`,
   `window.__CDN_DOMAIN__=${serializeJsonForInlineScript(cdnDomainUrl || "")};`,
-  `window.__IMAGE_CDN_BASE_URL__=${serializeJsonForInlineScript(cdnDomainUrl || "")};`,
+  `window.__IMAGE_CDN_BASE_URL__=${serializeJsonForInlineScript(configuredCdnBase || "")};`,
   `window.__IMAGE_CDN_CANONICAL_HOST_ALIASES__=${serializeJsonForInlineScript(imageCdnAliases)};`,
   sameOriginMediaSource ? `window.__MEDIA_SOURCE_URL__=${serializeJsonForInlineScript(sameOriginMediaSource)};` : "",
   `window.__CURRENCY_SYMBOL__=${serializeJsonForInlineScript(currencySymbol)};`,

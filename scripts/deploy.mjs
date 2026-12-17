@@ -20,11 +20,10 @@
  *   node scripts/deploy.mjs --migrate-only --local  # apply local D1 migrations only
  *
  * Post-deploy verification URLs (Wrangler configs carry no vars):
- *   --storefront-url <origin> / SCALIUS_STOREFRONT_URL
- *       Public storefront origin. Defaults to https://<pattern> of the
- *       custom_domain route in apps/storefront/wrangler.jsonc, then to the
- *       dashboard Platform setting read from ${apiUrl}/api/v1/platform.
- *   --api-url <origin> / SCALIUS_API_URL
+ *   --storefront-url <origin> / MAVEN_STOREFRONT_URL (fallback SCALIUS_STOREFRONT_URL)
+ *       Public storefront origin. If omitted, it is read from the dashboard
+ *       Platform setting at ${apiUrl}/api/v1/platform when an API URL is known.
+ *   --api-url <origin> / MAVEN_API_URL (fallback SCALIUS_API_URL)
  *       Public API origin. Without it, live API verification and the
  *       API-driven storefront warm paths are skipped with a notice.
  *   # External provider upgrades are an explicit frozen control-plane step:
@@ -62,6 +61,8 @@ const migrateOnly = args.includes("--migrate-only");
 const local = args.includes("--local");
 const dryRun = args.includes("--dry-run");
 const healthOnly = args.includes("--health-only");
+const helpRequested = args.includes("--help") || args.includes("-h");
+const versionRequested = args.includes("--version");
 const wranglerConfigArgIndex = args.indexOf("--wrangler-config");
 const customWranglerConfigPath = wranglerConfigArgIndex === -1
   ? null
@@ -71,11 +72,49 @@ const databaseTargetHost = databaseTargetHostArgIndex === -1
   ? null
   : args[databaseTargetHostArgIndex + 1] || null;
 const localPersistPath = process.env.SCALIUS_WRANGLER_STATE || "../../.wrangler/state";
-const storefrontWranglerConfigPath = resolve(root, "apps", "storefront", "wrangler.jsonc");
+
+// Placeholder sentinel value from the Maven plan (§10.8)
+const PLACEHOLDER_D1_ID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Remote-mutation guard: fails closed if the D1 database_id is still the
+ * placeholder sentinel. Called before any Wrangler invocation that mutates
+ * remote state.
+ *
+ * Rate-limit namespace_id values ("1"/"2") are user-defined configuration
+ * identifiers, not dashboard-provisioned Cloudflare resource IDs, so they are
+ * intentionally not gated here.
+ *
+ * Bypassed only for:
+ *   - local D1 migrations (--migrate-only --local)
+ *   - non-mutating dry runs (--dry-run)
+ *
+ * --help and --version exit in main() before this guard is reached.
+ */
+function checkRemoteMutationGuard(config) {
+  if (dryRun || (migrateOnly && local)) return;
+
+  const d1 = config.d1_databases?.[0];
+  const d1Id = d1?.database_id ?? null;
+
+  const errors = [];
+  if (!d1Id || d1Id === PLACEHOLDER_D1_ID) {
+    errors.push(`D1 database_id is still the placeholder value (${PLACEHOLDER_D1_ID}). Create the D1 database and update wrangler.jsonc.`);
+  }
+
+  if (errors.length > 0) {
+    console.error("✗ Cannot proceed: placeholder D1 database ID detected");
+    for (const error of errors) console.error(`  - ${error}`);
+    console.error("\nThis is a remote-mutation guard. Production deployment requires a real Cloudflare D1 database ID.");
+    console.error("Only local D1 migrations (--migrate-only --local) and --dry-run bypass this check.");
+    process.exit(1);
+  }
+}
+
 const PLATFORM_CONFIG_PATH = "/api/v1/platform";
 const PLATFORM_CONFIG_TIMEOUT_MS = 10_000;
-const API_URL_HINT = "pass --api-url https://api.example.com (or set SCALIUS_API_URL)";
-const STOREFRONT_URL_HINT = "pass --storefront-url https://shop.example.com (or set SCALIUS_STOREFRONT_URL)";
+const API_URL_HINT = "pass --api-url https://api.businees.workers.dev (or set MAVEN_API_URL; SCALIUS_API_URL is still accepted)";
+const STOREFRONT_URL_HINT = "pass --storefront-url https://maven.businees.workers.dev (or set MAVEN_STOREFRONT_URL; SCALIUS_STOREFRONT_URL is still accepted)";
 const deployTargets = ["api", "storefront"];
 // The API Worker deploys apps/admin-v2/dist as its static assets.
 const appDirsByTarget = {
@@ -167,6 +206,8 @@ export function parseJsoncText(raw) {
     stripped += character;
   }
 
+  // Remove trailing commas before } or ] (valid in JSONC but not JSON)
+  stripped = stripped.replace(/,\s*([}\]])/g, "$1");
   return JSON.parse(stripped);
 }
 
@@ -322,7 +363,7 @@ export function assertDatabaseDeploymentOptions({
   // Reuse the preflight's provider and host validation without executing it.
   getExternalSchemaPreflightCommand(provider, targetHost);
   if (!apiUrl) {
-    throw new Error(`${provider} deploys require --api-url (or SCALIUS_API_URL) to verify the live database provider.`);
+    throw new Error(`${provider} deploys require --api-url (or MAVEN_API_URL, with SCALIUS_API_URL as fallback) to verify the live database provider.`);
   }
   if (healthOnly) {
     throw new Error("External database deploys require /readyz verification; --health-only cannot prove the provider.");
@@ -460,43 +501,27 @@ export function normalizeDeploymentOrigin(value, label) {
 }
 
 /**
- * The storefront's public origin as declared by its Wrangler custom-domain
- * route (`routes[].pattern` with `custom_domain: true`). Custom domains are
- * bare hosts, so the origin is always https://<pattern>. Returns null when no
- * concrete custom domain is declared.
- */
-export function getStorefrontCustomDomainUrl(config) {
-  for (const route of Array.isArray(config?.routes) ? config.routes : []) {
-    if (route?.custom_domain !== true || typeof route.pattern !== "string") continue;
-    const host = route.pattern.trim().replace(/^https?:\/\//i, "").split("/")[0];
-    if (!host || host.includes("*")) continue;
-    try {
-      return normalizeDeploymentOrigin(`https://${host}`, "Storefront custom domain");
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
-
-/**
  * Resolves the public origins used only for post-deploy verification.
- * Precedence: CLI flag, environment override, then (storefront only) the
- * Wrangler custom-domain route. The API origin has no config fallback; a
- * missing value skips API-dependent verification with a notice.
+ * Precedence: CLI flag, then MAVEN_* environment override, then the legacy
+ * SCALIUS_* environment name. There is no Wrangler config route fallback: a
+ * missing value skips dependent verification with a hint.
  */
 export function resolveDeploymentUrls({
   args: inputArgs = [],
   env = process.env,
-  storefrontConfig = null,
 } = {}) {
+  const nonEmpty = (value) => (typeof value === "string" && value.trim() !== "" ? value : undefined);
   const storefrontUrl = normalizeDeploymentOrigin(
-    getArgValue(inputArgs, "--storefront-url") ?? env.SCALIUS_STOREFRONT_URL,
-    "--storefront-url / SCALIUS_STOREFRONT_URL",
-  ) ?? getStorefrontCustomDomainUrl(storefrontConfig);
+    getArgValue(inputArgs, "--storefront-url")
+      ?? nonEmpty(env.MAVEN_STOREFRONT_URL)
+      ?? nonEmpty(env.SCALIUS_STOREFRONT_URL),
+    "--storefront-url / MAVEN_STOREFRONT_URL / SCALIUS_STOREFRONT_URL",
+  );
   const apiUrl = normalizeDeploymentOrigin(
-    getArgValue(inputArgs, "--api-url") ?? env.SCALIUS_API_URL,
-    "--api-url / SCALIUS_API_URL",
+    getArgValue(inputArgs, "--api-url")
+      ?? nonEmpty(env.MAVEN_API_URL)
+      ?? nonEmpty(env.SCALIUS_API_URL),
+    "--api-url / MAVEN_API_URL / SCALIUS_API_URL",
   );
   return { storefrontUrl, apiUrl };
 }
@@ -1052,8 +1077,7 @@ export async function resolveStorefrontVerificationUrl(deploymentUrls, {
     if (storefrontUrl) return storefrontUrl;
     throw new Error(
       "Could not verify live storefront: no public storefront origin is known. "
-      + `Declare a custom_domain route in apps/storefront/wrangler.jsonc, ${STOREFRONT_URL_HINT}, `
-      + `or ${API_URL_HINT} so the dashboard Platform setting can be read.`,
+      + `${STOREFRONT_URL_HINT}, or ${API_URL_HINT} so the dashboard Platform setting can be read.`,
     );
   }
 
@@ -1277,8 +1301,58 @@ function checkDistSecrets(targets = deployTargets) {
   for (const { cmd, label } of getDistSecretCommands(targets)) run(cmd, label);
 }
 
+function printDeployHelp() {
+  console.log(`Usage: node scripts/deploy.mjs [options]
+
+Deploy Maven Workers and apply D1 migrations through Cloudflare Wrangler.
+
+Options:
+  --only <api|storefront>       Deploy one target (default: api + storefront)
+  --migrate-only                Apply D1 migrations only (remote; pair with --local for local D1)
+  --local                       Local D1 migrations only; requires --migrate-only
+  --dry-run                     Build and validate bundles without remote operations
+  --plan <free|paid>            Workers plan profile (default: free)
+  --plugin-sandbox              Bind Worker Loader for sandboxed plugins (API only; implies paid)
+  --wrangler-config <path>      Custom API Wrangler config (supported with --only api)
+  --health-only                 Health-only verification (requires --wrangler-config)
+  --database-provider <name>    Database provider (default: d1)
+  --database-target-host <host> External database host (required for external providers)
+  --api-url <origin>            Public API origin for verification
+  --storefront-url <origin>     Public storefront origin for verification
+  --help, -h                    Show this help and exit
+  --version                     Show the deploy script version and exit
+
+Examples:
+  node scripts/deploy.mjs
+  node scripts/deploy.mjs --only api --dry-run
+  node scripts/deploy.mjs --migrate-only --local`);
+}
+
+function printDeployVersion() {
+  let version = "unknown";
+  try {
+    const packageJson = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+    version = packageJson.version || "unknown";
+  } catch {
+    // Keep the command usable even if the package manifest is unreadable.
+  }
+  console.log(`maven-deploy ${version}`);
+}
+
 // ── Main
 export async function main() {
+  if (helpRequested) {
+    printDeployHelp();
+    return;
+  }
+  if (versionRequested) {
+    printDeployVersion();
+    return;
+  }
+  if (local && !migrateOnly) {
+    console.error("✗ --local is supported only with --migrate-only (local D1 migrations).");
+    process.exit(1);
+  }
   if (wranglerConfigArgIndex !== -1 && !args[wranglerConfigArgIndex + 1]) {
     console.error("✗ --wrangler-config requires a path.");
     process.exit(1);
@@ -1312,7 +1386,6 @@ export async function main() {
     deploymentUrls = resolveDeploymentUrls({
       args,
       env: process.env,
-      storefrontConfig: readJsoncFile(storefrontWranglerConfigPath),
     });
   } catch (error) {
     console.error(`✗ ${error.message}`);
@@ -1346,6 +1419,10 @@ export async function main() {
     console.error(`✗ ${error.message}`);
     process.exit(1);
   }
+
+  // Remote-mutation guard: fail closed if the placeholder D1 ID would reach Cloudflare
+  checkRemoteMutationGuard(config);
+
   // Sandboxed plugins (Dynamic Workers, Workers Paid): the committed config
   // never binds the Worker Loader, so a generated config adds it.
   const pluginSandbox = !migrateOnly && pluginSandboxEnabled(readLockfile(), process.env, args);

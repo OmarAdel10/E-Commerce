@@ -4,6 +4,7 @@
 // the minute cron (scheduled-maintenance.ts); a failed task backs off on its
 // row, so nothing is lost and nothing runs before the erasure committed.
 import type { Database } from "@scalius/database/client";
+import { privateBucket } from "../storage/router";
 import { getCredentialEncryptionKey } from "../utils/encryption-key";
 import { appPaymentProvidersLoader } from "../plugins/providers/payment";
 import { afterResponse, executionContextOf, type BackgroundCaller } from "./after-response";
@@ -38,7 +39,7 @@ export async function drainCustomerErasure(
 ) {
   const { drainCustomerErasureTasks } = await import("@scalius/core/modules/customers");
   return drainCustomerErasureTasks(db, {
-    files: env.BUCKET ?? null,
+    files: privateBucket(env),
     detacher: erasureDetacher(env, db, options.ctx),
   }, { customerId: options.customerId });
 }
