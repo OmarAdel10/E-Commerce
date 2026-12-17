@@ -1,5 +1,5 @@
 {
-  "name": "scalius-api",
+  "name": "api",
   "main": "./src/worker.ts",
   "minify": true,
   "compatibility_date": "2026-10-01",
@@ -42,8 +42,8 @@
   // Large data ships as Text modules, which workerd does not compile at isolate
   // start: generated *.txt (Wrangler's default rule) and the places dataset.
   "rules": [{ "type": "Text", "globs": ["**/places/places.json"], "fallthrough": true }],
-  // workers_dev: false — Workers only accessible via custom domains, not *.workers.dev
-  "workers_dev": false,
+  // workers_dev: true — Workers accessible via *.workers.dev (api.businees.workers.dev)
+  "workers_dev": true,
   // The dashboard SPA (built by apps/admin-v2 before this Worker; turbo.json).
   // Hashed bundles under /assets/* are served free by the asset layer; every
   // other path runs this Worker first, which routes the dashboard host
@@ -102,17 +102,20 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "scalius-commerce-v2",
-      "database_id": "83f64596-fee8-4627-9d99-69b099add10c",
+      "database_name": "maven-commerce",
+      "database_id": "88de3eb5-e2e0-4279-bbed-b6607b3e2bd6",
       "migrations_dir": "../../packages/database/migrations"
     }
   ],
   // Two native limiter namespaces. Counters are account-wide per namespace_id,
-  // so every key is scoped to this store (src/utils/rate-limit.ts).
+  // so every key is scoped to this store (src/utils/rate-limit.ts). These
+  // namespace_ids are user-defined positive integer strings, not dashboard-
+  // provisioned IDs; Cloudflare's built-in Worker rate limiting is approximate
+  // and location-specific, not globally strict.
   "ratelimits": [
     {
       "name": "RL_STRICT",
-      "namespace_id": "95462028",
+      "namespace_id": "1",
       "simple": {
         "limit": 5,
         "period": 60
@@ -120,7 +123,7 @@
     },
     {
       "name": "RL_STANDARD",
-      "namespace_id": "95462026",
+      "namespace_id": "2",
       "simple": {
         "limit": 60,
         "period": 60
@@ -129,10 +132,14 @@
   ],
   "r2_buckets": [
     {
-      // Public media under media/; sealed agent artifacts under
-      // private/agent-artifacts/ (block that prefix on the media hostname).
-      "binding": "BUCKET",
-      "bucket_name": "scalius-media"
+      // Public media under media/
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "maven-media"
+    },
+    {
+      // Private objects under private/ (digital products, conversations, agent artifacts, plugins)
+      "binding": "PRIVATE_BUCKET",
+      "bucket_name": "maven-private"
     }
   ],
   "send_email": [
@@ -146,7 +153,7 @@
   // (src/scheduled-maintenance.ts, src/scheduled/slices.ts).
   "triggers": {
     "crons": ["* * * * *"]
-  }
+  },
   // No `vars`. Runtime configuration (storefront/API/dashboard/media URLs,
   // cookie domain, CORS origins) lives in the dashboard: Settings -> System ->
   // Platform, served by GET /api/v1/platform. The only installed secrets are
