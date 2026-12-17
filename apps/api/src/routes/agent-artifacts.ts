@@ -1,3 +1,4 @@
+import { bucketForStorageKey } from "../storage/router";
 import type { Context } from "hono";
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
@@ -64,7 +65,7 @@ async function deleteDownloadedArtifact(
   artifact: { id: string; r2Key: string },
 ): Promise<void> {
   try {
-    await c.env.BUCKET.delete(artifact.r2Key);
+    await bucketForStorageKey(c.env, artifact.r2Key).delete(artifact.r2Key);
     await deleteAgentArtifactRecords(c.get("db"), [artifact.id]);
   } catch {
     // The terminal consumed row remains authoritative and scheduled cleanup
@@ -177,7 +178,7 @@ app.openapi(downloadRoute, async (c) => {
   let failureClass: "r2_missing" | "r2_read_failed" | "size_mismatch" | "digest_mismatch" | null = null;
   let bytes: ArrayBuffer;
   try {
-    const object = await c.env.BUCKET.get(artifact.r2Key);
+    const object = await bucketForStorageKey(c.env, artifact.r2Key).get(artifact.r2Key);
     if (!object || !("arrayBuffer" in object)) {
       failureClass = "r2_missing";
       throw new Error("Artifact object is unavailable");

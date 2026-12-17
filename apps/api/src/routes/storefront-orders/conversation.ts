@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 import { getBuyerConversationView } from "../../utils/conversation-view";
 // Guest order conversation routes (Wave A §6.1). The receipt proof travels in
 // the X-Receipt-Token header (or the JSON body of a post), never the URL; the
@@ -169,7 +170,7 @@ app.openapi(createRoute({
   await enforceBuyerWriteLimits(c, "upload", { orderId });
   const image = await readAttachmentImage(form);
   const thread = await getOrCreateOrderThread(db, orderId);
-  const staged = await stageConversationAttachment(db, c.env.BUCKET, { conversationId: thread.id, actor, ...image });
+  const staged = await stageConversationAttachment(db, privateBucket(c.env), { conversationId: thread.id, actor, ...image });
   return created(c, { attachmentId: staged.id, ...staged });
 });
 

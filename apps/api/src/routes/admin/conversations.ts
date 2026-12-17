@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 import { presentStaffConversation } from "../../utils/conversation-view";
 // Dashboard inbox routes, mounted at /admin/conversations (Wave A §6.2).
 // Reads need conversations.view; replies, notes, uploads, status and
@@ -213,7 +214,7 @@ app.openapi(createRoute({
   if (!conversationId && !orderId) throw new ValidationError("Say which conversation the image is for.");
   if (!thread) throw new NotFoundError("Conversation not found");
   const image = await readAttachmentImage(form);
-  const staged = await stageConversationAttachment(db, c.env.BUCKET, { conversationId: thread.id, actor, ...image });
+  const staged = await stageConversationAttachment(db, privateBucket(c.env), { conversationId: thread.id, actor, ...image });
   return created(c, { attachmentId: staged.id, ...staged });
 });
 

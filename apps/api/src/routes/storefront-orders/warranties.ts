@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 import { getBuyerConversationView } from "../../utils/conversation-view";
 // Guest warranty claims under /orders/receipt/{id} (Wave B design §5.2, §7.1).
 // The receipt proof travels only in the X-Receipt-Token header (the storefront
@@ -105,7 +106,7 @@ app.openapi(createRoute({
   const form = await readAttachmentForm(c);
   await enforceBuyerWriteLimits(c, "upload", { orderId: id });
   const image = await readAttachmentImage(form);
-  const staged = await stageWarrantyClaimAttachment(c.get("db"), c.env.BUCKET, {
+  const staged = await stageWarrantyClaimAttachment(c.get("db"), privateBucket(c.env), {
     warrantyId,
     clientKey: formText(form, "clientKey") ?? "",
     actor,
@@ -248,7 +249,7 @@ app.openapi(createRoute({
   const form = await readAttachmentForm(c);
   await enforceBuyerWriteLimits(c, "upload", { orderId: id });
   const image = await readAttachmentImage(form);
-  const staged = await stageConversationAttachment(db, c.env.BUCKET, { conversationId: thread.id, actor, ...image });
+  const staged = await stageConversationAttachment(db, privateBucket(c.env), { conversationId: thread.id, actor, ...image });
   return created(c, { attachmentId: staged.id, ...staged });
 });
 

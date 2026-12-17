@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 // Guest downloads and licence keys (Wave B design §3.4, §7.1), and the
 // cookie-bound ticket stream shared with signed-in buyers.
 //
@@ -228,8 +229,7 @@ app.openapi(createRoute({
     const { entitlementId, exp, sig } = c.req.valid("param");
     const proof = c.req.header(RECEIPT_TOKEN_HEADER)?.trim() || getCustomerSessionTokenFromRequest(c) || null;
     const file = await openDownloadTicket(c.get("db"), c.env, { entitlementId, expiresAt: exp, signature: sig, proof });
-    const bucket = c.env.BUCKET;
-    if (!bucket) throw new ServiceUnavailableError("Downloads are unavailable right now.");
+    const bucket = privateBucket(c.env);
     const head = file.sizeBytes ?? (await bucket.head(file.r2Key))?.size;
     if (head === undefined) throw new NotFoundError("Download not found");
     const headers = new Headers({

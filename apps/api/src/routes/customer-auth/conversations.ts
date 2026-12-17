@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 import { getBuyerConversationView } from "../../utils/conversation-view";
 // Signed-in buyer conversation routes (Wave A §6.1): the account Inbox (store
 // threads of verified accounts and the threads of orders the account owns),
@@ -311,7 +312,7 @@ app.openapi(createRoute({
     })();
   await enforceBuyerWriteLimits(c, "upload", { customerId });
   const image = await readAttachmentImage(form);
-  const staged = await stageConversationAttachment(db, c.env.BUCKET, { conversationId: thread.id, actor, ...image });
+  const staged = await stageConversationAttachment(db, privateBucket(c.env), { conversationId: thread.id, actor, ...image });
   return created(c, { attachmentId: staged.id, ...staged });
 });
 

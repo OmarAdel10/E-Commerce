@@ -9,6 +9,7 @@ import {
   assertDatabaseSchemaCompatible,
   readDatabaseSchemaState,
 } from "@scalius/database/schema-contract";
+import { mediaBucket, privateBucket } from "../storage/router";
 import { getRequestCorrelation } from "../utils/http-correlation";
 import { logOpsEvent } from "../utils/ops-log";
 import { isDatabaseMigrationFrozen } from "@scalius/shared/database-migration-freeze";
@@ -193,6 +194,17 @@ async function r2Check(
   }, READINESS_REMOTE_PROBE_TIMEOUT_MS);
 }
 
+async function r2BucketCheck(
+  name: string,
+  getBucket: () => R2Bucket,
+): Promise<CheckResult> {
+  try {
+    return await r2Check(name, getBucket());
+  } catch {
+    return missing(name);
+  }
+}
+
 /**
  * Projects the shared readiness vocabulary onto this endpoint's per-check probe
  * format. `/readyz` is an infrastructure probe consumed by deploy.mjs and the
@@ -275,7 +287,8 @@ app.get("/readyz", async (c) => {
 
   const asyncChecks = await Promise.all([
     databaseCheck(env),
-    r2Check("r2", env.BUCKET),
+    r2BucketCheck("r2_media", () => mediaBucket(env)),
+    r2BucketCheck("r2_private", () => privateBucket(env)),
   ]);
 
   const checks = [

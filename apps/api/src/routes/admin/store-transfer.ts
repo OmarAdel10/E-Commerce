@@ -1,3 +1,4 @@
+import { mediaBucket } from "../../storage/router";
 // Store migration routes: bounded, idempotent import batches (products,
 // product images, customers, inventory counts) and paged CSV exports. The
 // dashboard parses and maps files in the browser and sends normalized rows
@@ -191,7 +192,7 @@ importApp.openapi(productImagesRoute, async (c) => {
   const db = c.get("db");
   const response = await importProductImages(db, batch, {
     importMedia: async ({ sourceUrl, mediaId, filename }) => {
-      const file = await importMediaFromUrl({ db, bucket: c.env.BUCKET, sourceUrl, mediaId, ...(filename ? { filename } : {}) });
+      const file = await importMediaFromUrl({ db, bucket: mediaBucket(c.env), sourceUrl, mediaId, ...(filename ? { filename } : {}) });
       // Renditions stay pending; an open dashboard tab renders them in the background.
       return { id: file.id, kind: file.kind };
     },

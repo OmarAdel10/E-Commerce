@@ -1,3 +1,4 @@
+import { privateBucket } from "../../storage/router";
 // Admin OpenAPI routes for installed apps (plugins, packages/plugin-sdk/docs/apps.md):
 // the list (bundled plugins appear as installed automatically), one app's
 // detail with its consent request in structured form, activation (Super Admin
@@ -898,7 +899,7 @@ app.openapi(assetRoute, async (c) => {
       const bytes = await compiledPluginAsset(id, target.path);
       if (bytes) response = pluginAssetResponse(bytes, target.path, target.role, current && deployed);
     } else {
-      const object = await c.env.BUCKET.get(pluginAssetKey(id, installation.version, installation.bundleSha256, target.path));
+      const object = await privateBucket(c.env).get(pluginAssetKey(id, installation.version, installation.bundleSha256, target.path));
       if (object && "arrayBuffer" in object) response = pluginAssetResponse(new Uint8Array(await object.arrayBuffer()), target.path, target.role, current);
     }
   } else {
