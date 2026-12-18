@@ -140,10 +140,10 @@ const STOREFRONT_DYNAMIC_WARM_LIMIT = 4;
 const STOREFRONT_DYNAMIC_WARM_TIMEOUT_MS = 8_000;
 const STOREFRONT_WARM_CONCURRENCY = 4;
 // Custom-domain routing can trail a 100%-reported Worker deployment briefly.
-// Bound verification at 90 seconds; /health is no-store, so an old health build
-// is route propagation evidence rather than a cache-purge instruction. A live
-// release rehearsal observed a healthy custom-domain update just after the old
-// 30-second bound while Wrangler already reported the new version at 100%.
+// Bound verification at 90 seconds; the homepage uses no-cache, so a live
+// page response is route propagation evidence rather than a cache-purge instruction.
+// A live release rehearsal observed a healthy custom-domain update just after the
+// old 30-second bound while Wrangler already reported the new version at 100%.
 const STOREFRONT_WARM_MAX_ATTEMPTS = 60;
 const STOREFRONT_WARM_RETRY_DELAY_MS = 1_500;
 const API_READYZ_SAMPLE_COUNT = 4;
@@ -1120,13 +1120,20 @@ export async function resolveStorefrontVerificationUrl(deploymentUrls, {
   return storefrontUrl;
 }
 
-async function verifyStorefrontDeploy(options = {}) {
+export async function verifyStorefrontDeploy(options = {}, deps = {}) {
   const storefrontDir = resolve(root, "apps", "storefront");
   const expectedBuildId = parseStorefrontBuildId(
     readFileSync(resolve(storefrontDir, "src", "config", "build-id.ts"), "utf8"),
   );
 
-  const deployments = runJson(
+  const {
+    warmStorefrontPathImpl = warmStorefrontPath,
+    resolveStorefrontVerificationUrlImpl = resolveStorefrontVerificationUrl,
+    warmStorefrontAfterDeployImpl = warmStorefrontAfterDeploy,
+    runJsonImpl = runJson,
+  } = deps;
+
+  const deployments = runJsonImpl(
     `${pnpm} exec wrangler deployments list --config dist/server/wrangler.json --json`,
     "Verify latest Storefront Worker deployment",
     storefrontDir,
@@ -1138,10 +1145,10 @@ async function verifyStorefrontDeploy(options = {}) {
   }
   console.log(`✓ Latest Storefront deployment serves ${deployedVersion.version_id} at 100%.`);
 
-  const storefrontUrl = await resolveStorefrontVerificationUrl(options.deploymentUrls);
+  const storefrontUrl = await resolveStorefrontVerificationUrlImpl(options.deploymentUrls);
   console.log("\n▶ Verify live Storefront build propagation");
-  await warmStorefrontPath(storefrontUrl, "/health", { expectedBuildId });
-  await warmStorefrontAfterDeploy(storefrontUrl, options.deploymentUrls?.apiUrl ?? null, expectedBuildId);
+  await warmStorefrontPathImpl(storefrontUrl, "/", { expectedBuildId });
+  await warmStorefrontAfterDeployImpl(storefrontUrl, options.deploymentUrls?.apiUrl ?? null, expectedBuildId);
 }
 
 async function verifyApiDeploy(config, apiWranglerConfigPath = null, options = {}) {
