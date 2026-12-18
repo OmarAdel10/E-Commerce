@@ -1,9 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { pollWhileOffline } from "~/lib/admin-query-client";
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { formatOrderNumber } from "@scalius/shared/order-utils";
-import { OrderView } from "~/components/admin/OrderView";
+import { LoadingFallback } from "~/components/admin/shared/LoadingFallback";
+const OrderView = lazy(() =>
+  import("~/components/admin/OrderView").then((module) => ({
+    default: module.OrderView,
+  })),
+);
 import type { DeliveryProviderRecord } from "~/lib/api-query-options/delivery";
 import type { Order, OrderShipment, OrderTimestamp } from "~/components/admin/orderview/types";
 import {
@@ -150,6 +155,10 @@ function OrderViewPage() {
     providers, providersLoading, providersError, providersFetching,
   ]);
 
-  return <OrderView order={fullOrder} />;
+  return (
+    <Suspense fallback={<LoadingFallback height="h-48" />}>
+      <OrderView order={fullOrder} />
+    </Suspense>
+  );
 }
 

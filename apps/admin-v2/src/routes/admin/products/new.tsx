@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { ProductForm } from "~/components/admin/ProductForm";
+const ProductForm = lazy(() =>
+  import("~/components/admin/ProductForm").then((module) => ({
+    default: module.ProductForm,
+  })),
+);
 import { categoryFormOptionsQueryOptions } from "~/lib/api-query-options/categories";
 import { seoSettingsQueryOptions } from "~/lib/api-query-options/settings";
 import { salesChannelsQueryOptions } from "~/lib/api-query-options/sales-channels";
@@ -74,40 +78,42 @@ function NewProductPage() {
 
   return (
     <SkuCostProvider store={costs}>
-      <ProductForm
-        key={generation}
-        categories={allCategories}
-        defaultValues={startActive ? activeDefaultValues : defaultValues}
-        isEdit={false}
-        matrixRef={matrixRef}
-        createComposition={createComposition}
-        optionMatrixIssue={optionMatrixIssue}
-        optionMatrixDirty={optionMatrixDirty}
-        onDiscard={() => {
-          setGeneration((value) => value + 1);
-          costs.reset();
-          setCreateComposition(null);
-          setOptionMatrixIssue(null);
-          setOptionMatrixDirty(false);
-        }}
-        optionManager={({ readOnly, skuImages, productName, productPrice, productCompareAt, isActive, onPricesChange, fulfilmentMode }) => (
-          <Suspense fallback={<LoadingFallback height="h-48" />}>
-            <OptionMatrixEditor
-              readOnly={readOnly}
-              ref={matrixRef}
-              requirePositivePrice={isActive}
-              productName={productName}
-              productPrice={productPrice} productCompareAt={productCompareAt}
-              onPricesChange={onPricesChange}
-              images={skuImages}
-              onDraftChange={setCreateComposition}
-              onDraftIssueChange={setOptionMatrixIssue}
-              onDirtyChange={setOptionMatrixDirty}
-              fulfilmentMode={fulfilmentMode}
-            />
-          </Suspense>
-        )}
-      />
+      <Suspense fallback={<LoadingFallback height="h-48" />}>
+        <ProductForm
+          key={generation}
+          categories={allCategories}
+          defaultValues={startActive ? activeDefaultValues : defaultValues}
+          isEdit={false}
+          matrixRef={matrixRef}
+          createComposition={createComposition}
+          optionMatrixIssue={optionMatrixIssue}
+          optionMatrixDirty={optionMatrixDirty}
+          onDiscard={() => {
+            setGeneration((value) => value + 1);
+            costs.reset();
+            setCreateComposition(null);
+            setOptionMatrixIssue(null);
+            setOptionMatrixDirty(false);
+          }}
+          optionManager={({ readOnly, skuImages, productName, productPrice, productCompareAt, isActive, onPricesChange, fulfilmentMode }) => (
+            <Suspense fallback={<LoadingFallback height="h-48" />}>
+              <OptionMatrixEditor
+                readOnly={readOnly}
+                ref={matrixRef}
+                requirePositivePrice={isActive}
+                productName={productName}
+                productPrice={productPrice} productCompareAt={productCompareAt}
+                onPricesChange={onPricesChange}
+                images={skuImages}
+                onDraftChange={setCreateComposition}
+                onDraftIssueChange={setOptionMatrixIssue}
+                onDirtyChange={setOptionMatrixDirty}
+                fulfilmentMode={fulfilmentMode}
+              />
+            </Suspense>
+          )}
+        />
+      </Suspense>
     </SkuCostProvider>
   );
 }

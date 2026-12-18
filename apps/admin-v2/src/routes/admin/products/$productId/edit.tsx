@@ -1,7 +1,12 @@
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { ProductForm, type ProductDraftReader } from "~/components/admin/ProductForm";
+import type { ProductDraftReader } from "~/components/admin/ProductForm";
+const ProductForm = lazy(() =>
+  import("~/components/admin/ProductForm").then((module) => ({
+    default: module.ProductForm,
+  })),
+);
 import { productFieldLabel } from "~/components/admin/product-form/utils";
 import type { OptionMatrixEditorHandle } from "~/components/admin/product-form/variants/option-matrix-editor-model";
 import { useOpenedOnce } from "~/hooks/use-opened-once";
@@ -359,91 +364,93 @@ function ProductEditor({ productId, initialProduct, categories }: {
     <SkuCostProvider store={costs}>
     {/* `contents`: marks the editor for field presence without adding a box. */}
     <div data-presence-root={presenceKey("product", productId)} className="contents">
-      <ProductForm
-        key={formGeneration}
-        categories={categories}
-        defaultValues={defaultValues}
-        isEdit
-        aggregateRevision={aggregateRevision}
-        revisionConflict={revisionConflict}
-        onAggregateRevisionChange={updateRevision}
-        onRevisionConflict={(conflict) => {
-          setRevisionConflict(conflict);
-          setOverlap(null);
-          setIsConflictOpen(true);
-        }}
-        resolveRevisionConflict={mergeOnConflict}
-        onOpenRevisionConflict={() => setIsConflictOpen(true)}
-        draftRef={draftRef}
-        onProductSaved={(values, revision) => {
-          // The fields this save changed against the last saved version (names, never values).
-          const before = toFormValues(formSnapshot);
-          const changed = (Object.keys(values) as Array<keyof ProductFormValues>)
-            .filter((key) => !sameFormValue(values[key], before[key]));
-          handleProductSaved(values, revision);
-          announceSave(presenceKey("product", productId), revision, changed);
-        }}
-        optionMatrixIssue={matrixIssue}
-        optionMatrixDirty={matrixDirty}
-        optionMatrixNavigationDirty={matrixNavigationDirty}
-        optionMatrixSaving={matrixSaving}
-        matrixRef={matrixRef}
-        variantIds={matrixSnapshot.variants.filter((variant) => !variant.deletedAt).map((variant) => variant.id)}
-        customizationSchemaInvalid={formSnapshot.customizationSchemaInvalid}
-        brandName={formSnapshot.brandName}
-        relatedObjects={formSnapshot.relatedObjects}
-        presence={(dirty, readOnly) => (
-          <PresenceSlot
-            presenceKey={presenceKey("product", productId)}
-            revision={aggregateRevision}
-            dirty={dirty}
-            readOnly={readOnly}
-            changedFields={readChangedFields}
-            onLoadLatest={() => void (dirty ? applyMineToLatest() : reloadLatest())}
-          />
-        )}
-        onDiscard={() => {
-          if (revisionConflict) {
-            void reloadLatest();
-            return;
-          }
-          setFormGeneration((value) => value + 1);
-          setMatrixGeneration((value) => value + 1);
-          costs.reset();
-          setMatrixDirty(false);
-          setMatrixIssue(null);
-        }}
-        optionManager={({ readOnly, skuImages, productName, productPrice, productCompareAt, isActive, onPricesChange, fulfilmentMode }) => (
-          <Suspense fallback={<LoadingFallback height="h-48" />}>
-            <OptionMatrixEditor
+      <Suspense fallback={<LoadingFallback height="h-48" />}>
+        <ProductForm
+          key={formGeneration}
+          categories={categories}
+          defaultValues={defaultValues}
+          isEdit
+          aggregateRevision={aggregateRevision}
+          revisionConflict={revisionConflict}
+          onAggregateRevisionChange={updateRevision}
+          onRevisionConflict={(conflict) => {
+            setRevisionConflict(conflict);
+            setOverlap(null);
+            setIsConflictOpen(true);
+          }}
+          resolveRevisionConflict={mergeOnConflict}
+          onOpenRevisionConflict={() => setIsConflictOpen(true)}
+          draftRef={draftRef}
+          onProductSaved={(values, revision) => {
+            // The fields this save changed against the last saved version (names, never values).
+            const before = toFormValues(formSnapshot);
+            const changed = (Object.keys(values) as Array<keyof ProductFormValues>)
+              .filter((key) => !sameFormValue(values[key], before[key]));
+            handleProductSaved(values, revision);
+            announceSave(presenceKey("product", productId), revision, changed);
+          }}
+          optionMatrixIssue={matrixIssue}
+          optionMatrixDirty={matrixDirty}
+          optionMatrixNavigationDirty={matrixNavigationDirty}
+          optionMatrixSaving={matrixSaving}
+          matrixRef={matrixRef}
+          variantIds={matrixSnapshot.variants.filter((variant) => !variant.deletedAt).map((variant) => variant.id)}
+          customizationSchemaInvalid={formSnapshot.customizationSchemaInvalid}
+          brandName={formSnapshot.brandName}
+          relatedObjects={formSnapshot.relatedObjects}
+          presence={(dirty, readOnly) => (
+            <PresenceSlot
+              presenceKey={presenceKey("product", productId)}
+              revision={aggregateRevision}
+              dirty={dirty}
               readOnly={readOnly}
-              requirePositivePrice={isActive}
-              ref={matrixRef}
-              key={`matrix-${matrixGeneration}`}
-              productId={productId}
-              productName={productName}
-              productPrice={productPrice} productCompareAt={productCompareAt}
-              onPricesChange={onPricesChange}
-              options={matrixSnapshot.options}
-              variants={matrixSnapshot.variants}
-              images={skuImages}
-              aggregateRevision={aggregateRevision}
-              onAggregateRevisionChange={updateRevision}
-              onDirtyChange={setMatrixDirty}
-              onNavigationDirtyChange={setMatrixNavigationDirty}
-              onDraftIssueChange={setMatrixIssue}
-              onSavingChange={setMatrixSaving}
-              onRevisionConflict={(conflict) => {
-                setRevisionConflict(conflict);
-                setOverlap(null);
-                setIsConflictOpen(true);
-              }}
-              onSaved={() => void refreshMatrix()}
-              fulfilmentMode={fulfilmentMode}
+              changedFields={readChangedFields}
+              onLoadLatest={() => void (dirty ? applyMineToLatest() : reloadLatest())}
             />
-          </Suspense>
-        )}
-      />
+          )}
+          onDiscard={() => {
+            if (revisionConflict) {
+              void reloadLatest();
+              return;
+            }
+            setFormGeneration((value) => value + 1);
+            setMatrixGeneration((value) => value + 1);
+            costs.reset();
+            setMatrixDirty(false);
+            setMatrixIssue(null);
+          }}
+          optionManager={({ readOnly, skuImages, productName, productPrice, productCompareAt, isActive, onPricesChange, fulfilmentMode }) => (
+            <Suspense fallback={<LoadingFallback height="h-48" />}>
+              <OptionMatrixEditor
+                readOnly={readOnly}
+                requirePositivePrice={isActive}
+                ref={matrixRef}
+                key={`matrix-${matrixGeneration}`}
+                productId={productId}
+                productName={productName}
+                productPrice={productPrice} productCompareAt={productCompareAt}
+                onPricesChange={onPricesChange}
+                options={matrixSnapshot.options}
+                variants={matrixSnapshot.variants}
+                images={skuImages}
+                aggregateRevision={aggregateRevision}
+                onAggregateRevisionChange={updateRevision}
+                onDirtyChange={setMatrixDirty}
+                onNavigationDirtyChange={setMatrixNavigationDirty}
+                onDraftIssueChange={setMatrixIssue}
+                onSavingChange={setMatrixSaving}
+                onRevisionConflict={(conflict) => {
+                  setRevisionConflict(conflict);
+                  setOverlap(null);
+                  setIsConflictOpen(true);
+                }}
+                onSaved={() => void refreshMatrix()}
+                fulfilmentMode={fulfilmentMode}
+              />
+            </Suspense>
+          )}
+        />
+      </Suspense>
     </div>
       {conflictMounted ? (
         <Suspense fallback={null}>
