@@ -660,3 +660,82 @@ describe("Storefront post-deployment verification path", () => {
     ).rejects.toThrow("Storefront warm verification failed");
   });
 });
+
+describe("verifyStorefrontDeploy selects the homepage path", () => {
+  let workspace;
+  let buildIdPath;
+
+  beforeAll(() => {
+    workspace = mkdtempSync(join(tmpdir(), "maven-verify-storefront-"));
+    mkdirSync(join(workspace, "apps", "storefront", "src", "config"), {
+      recursive: true,
+    });
+    buildIdPath = join(workspace, "apps", "storefront", "src", "config", "build-id.ts");
+    writeFileSync(buildIdPath, 'export const BUILD_ID = "test-build-id";\n');
+  });
+
+  afterAll(() => {
+    if (workspace) rmSync(workspace, { recursive: true, force: true });
+  });
+
+  it("calls warmStorefrontPath with '/' not '/health'", async () => {
+    const { verifyStorefrontDeploy } = await import("./deploy.mjs");
+
+    const calledPaths = [];
+    const warmStorefrontPathImpl = async (_url, path, _opts) => {
+      calledPaths.push(path);
+      return { attempt: 1, cacheStatus: "HIT", servedBuildId: "test-build-id" };
+    };
+
+    await verifyStorefrontDeploy(
+      {
+        deploymentUrls: {
+          storefrontUrl: "https://maven.businees.workers.dev",
+          apiUrl: "https://api.businees.workers.dev",
+        },
+      },
+      {
+        warmStorefrontPathImpl,
+        resolveStorefrontVerificationUrlImpl: async () =>
+          "https://maven.businees.workers.dev",
+        warmStorefrontAfterDeployImpl: async () => {},
+        runJsonImpl: () => JSON.parse(VALID_DEPLOYMENTS_JSON),
+      },
+    );
+
+    expect(calledPaths).toEqual(["/"]);
+    expect(calledPaths).not.toContain("/health");
+  });
+
+  it("captures '/health' if the call site is reverted", async () => {
+    const { verifyStorefrontDeploy } = await import("./deploy.mjs");
+
+    const calledPaths = [];
+    const warmStorefrontPathImpl = async (_url, path, _opts) => {
+      calledPaths.push(path);
+      throw new Error("Storefront warm verification failed");
+    };
+
+    await expect(
+      verifyStorefrontDeploy(
+        {
+          deploymentUrls: {
+            storefrontUrl: "https://maven.businees.workers.dev",
+            apiUrl: "https://api.businees.workers.dev",
+          },
+        },
+        {
+          warmStorefrontPathImpl,
+          resolveStorefrontVerificationUrlImpl: async () =>
+            "https://maven.businees.workers.dev",
+          warmStorefrontAfterDeployImpl: async () => {},
+          runJsonImpl: () => JSON.parse(VALID_DEPLOYMENTS_JSON),
+        },
+      ),
+    ).rejects.toThrow("Storefront warm verification failed");
+
+    // If the call site were reverted to "/health", this would contain "/health".
+    expect(calledPaths).toEqual(["/"]);
+    expect(calledPaths).not.toContain("/health");
+  });
+});
