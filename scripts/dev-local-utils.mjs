@@ -245,6 +245,26 @@ export function readEnvVarsIfExists(filePath) {
 }
 
 /**
+ * Derive the first-admin setup token the local API Worker expects, from the
+ * same SCALIUS_SECRET in the environment or apps/api/.dev.vars. The value is
+ * returned only for the request header and is never logged.
+ */
+export async function getLocalAdminSetupHeaders({ apiDir = null, env = process.env } = {}) {
+  const apiVars = apiDir ? readEnvVarsIfExists(join(apiDir, ".dev.vars")) : null;
+  const master = [env.SCALIUS_SECRET, apiVars?.SCALIUS_SECRET]
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .find((value) => isUsableMasterSecret(value));
+  if (!master) {
+    throw new Error("SCALIUS_SECRET is unavailable in the environment or apps/api/.dev.vars; run pnpm dev:setup first.");
+  }
+  const [{ deriveRuntimeSecret, RUNTIME_SECRET_PURPOSES }, { ADMIN_SETUP_TOKEN_HEADER }] = await Promise.all([
+    import(new URL("../packages/shared/src/runtime-secrets.ts", import.meta.url).href),
+    import(new URL("../packages/shared/src/setup-token.ts", import.meta.url).href),
+  ]);
+  return { [ADMIN_SETUP_TOKEN_HEADER]: await deriveRuntimeSecret(master, RUNTIME_SECRET_PURPOSES.ADMIN_SETUP_TOKEN) };
+}
+
+/**
  * Chooses the two installed local secrets, reusing usable values from the
  * environment or existing .dev.vars files (API first, then storefront) and generating fresh ones only when nothing usable exists.
  */

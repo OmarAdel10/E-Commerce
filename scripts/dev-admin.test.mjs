@@ -1,4 +1,7 @@
-import { describe, expect, it, vi, beforeAll, afterEach } from "vitest";
+import { beforeAll, afterEach, describe, expect, it, vi } from "vitest";
+import { deriveRuntimeSecret, RUNTIME_SECRET_PURPOSES } from "../packages/shared/src/runtime-secrets.ts";
+
+const TEST_SCALIUS_SECRET = "test-local-master-secret-0123456789abcdef0123456789";
 
 vi.mock("./dev-ports.mjs", async (importOriginal) => {
   const actual = await importOriginal();
@@ -293,6 +296,7 @@ describe("waitForApi", () => {
 
 function makeSetupFetchMock() {
   let postBody;
+  let postHeaders;
   const fetchMock = vi.fn(async (url, opts) => {
     const u = String(url);
     if (u.endsWith("/api/v1/setup") && opts.method === "GET") {
@@ -300,36 +304,53 @@ function makeSetupFetchMock() {
     }
     if (u.endsWith("/api/v1/setup") && opts.method === "POST") {
       postBody = opts.body;
+      postHeaders = opts.headers;
       return { ok: true, status: 201, text: async () => JSON.stringify({ data: { userId: "123" } }) };
     }
     // syncLocalPlatform and other requests
     return { ok: true, status: 200, text: async () => JSON.stringify({ origins: { storefrontUrl: "http://localhost:4322", dashboardUrl: "http://localhost:4323" } }) };
   });
-  return { fetchMock, getPostBody: () => postBody };
+  return { fetchMock, getPostBody: () => postBody, getPostHeaders: () => postHeaders };
 }
 
 describe("setup request", () => {
-  it("sends EG setup payload to POST /api/v1/setup", async () => {
+  it("sends EG setup payload to POST /api/v1/setup with the derived setup token", async () => {
     originalFetch = globalThis.fetch;
-    const { fetchMock, getPostBody } = makeSetupFetchMock();
+    const originalSecret = process.env.SCALIUS_SECRET;
+    process.env.SCALIUS_SECRET = TEST_SCALIUS_SECRET;
+    const { fetchMock, getPostBody, getPostHeaders } = makeSetupFetchMock();
     globalThis.fetch = fetchMock;
 
-    await devAdmin.createAdmin({ allowExisting: true });
+    try {
+      await devAdmin.createAdmin({ allowExisting: true });
 
-    const postBody = getPostBody();
-    expect(postBody).toBeDefined();
-    const parsed = JSON.parse(postBody);
-    expect(parsed.name).toBe("Local Admin");
-    expect(parsed.email).toBe("admin@local.scalius.test");
-    expect(parsed.store.countryCode).toBe("EG");
-    expect(parsed.store.timeZone).toBe("Africa/Cairo");
-    expect(parsed.store.storeName).toBe("Scalius Local");
+      const postBody = getPostBody();
+      expect(postBody).toBeDefined();
+      const parsed = JSON.parse(postBody);
+      expect(parsed.name).toBe("Local Admin");
+      expect(parsed.email).toBe("admin@local.scalius.test");
+      expect(parsed.store.countryCode).toBe("EG");
+      expect(parsed.store.timeZone).toBe("Africa/Cairo");
+      expect(parsed.store.storeName).toBe("Scalius Local");
+      expect(getPostHeaders()["X-Scalius-Setup-Token"]).toBe(
+        await deriveRuntimeSecret(TEST_SCALIUS_SECRET, RUNTIME_SECRET_PURPOSES.ADMIN_SETUP_TOKEN),
+      );
+      expect(postBody).not.toContain("X-Scalius-Setup-Token");
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.SCALIUS_SECRET;
+      } else {
+        process.env.SCALIUS_SECRET = originalSecret;
+      }
+    }
   });
 
   it("sends BD setup payload when country is BD", async () => {
     vi.resetModules();
     const origEnv = process.env.LOCAL_STORE_COUNTRY;
+    const originalSecret = process.env.SCALIUS_SECRET;
     process.env.LOCAL_STORE_COUNTRY = "BD";
+    process.env.SCALIUS_SECRET = TEST_SCALIUS_SECRET;
 
     try {
       const bdDevAdmin = await import("./dev-admin.mjs");
@@ -350,6 +371,11 @@ describe("setup request", () => {
         delete process.env.LOCAL_STORE_COUNTRY;
       } else {
         process.env.LOCAL_STORE_COUNTRY = origEnv;
+      }
+      if (originalSecret === undefined) {
+        delete process.env.SCALIUS_SECRET;
+      } else {
+        process.env.SCALIUS_SECRET = originalSecret;
       }
     }
   });

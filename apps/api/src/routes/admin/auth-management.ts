@@ -2412,8 +2412,13 @@ async function firstAdminExists(db: Database): Promise<boolean> {
 
 // ── Admin Exists Check (for setup page) ──
 
-function isSetupTokenRequired(env: Env): boolean {
-    return env.PLATFORM_CONFIG?.setupTokenRequired === true;
+/**
+ * First-admin bootstrap always requires the setup token. The legacy Platform
+ * setting is retained for settings/API compatibility but never disables this
+ * gate, including when PLATFORM_CONFIG is undefined (fail closed).
+ */
+function isSetupTokenRequired(): boolean {
+    return true;
 }
 
 async function sha256Digest(value: string): Promise<Uint8Array> {
@@ -2429,15 +2434,12 @@ async function setupTokenMatches(provided: string, expected: string): Promise<bo
 }
 
 /**
- * Gated first-admin setup (issue #358). When the Platform setting requires a
- * token, the request must carry the HKDF-derived `ADMIN_SETUP_TOKEN`; the
- * value is compared after the setup rate limit so guesses are bounded, and it
- * is never logged or echoed.
+ * First-admin setup must always carry the HKDF-derived `ADMIN_SETUP_TOKEN`.
+ * The value is compared after the setup rate limit so guesses are bounded,
+ * using a constant-time digest comparison, and it is never logged or echoed.
  */
 async function enforceSetupToken(c: Context<{ Bindings: Env }>, clientIp: string): Promise<void> {
-    const env = c.env;
-    if (!isSetupTokenRequired(env)) return;
-    const expected = env.ADMIN_SETUP_TOKEN;
+    const expected = c.env.ADMIN_SETUP_TOKEN;
     if (typeof expected !== "string" || expected.length === 0) {
         throw new ServiceUnavailableError("First-admin setup requires a setup token, but the runtime secret is unavailable.");
     }
@@ -2472,7 +2474,7 @@ const adminExistsRoute = createRoute({
 setupApp.openapi(adminExistsRoute, async (c) => {
     const db = c.get("db");
     const adminExists = await firstAdminExists(db);
-    return ok(c, { adminExists, setupTokenRequired: isSetupTokenRequired(c.env) });
+    return ok(c, { adminExists, setupTokenRequired: isSetupTokenRequired() });
 });
 
 const setupSchema = z.object({

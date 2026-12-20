@@ -16,6 +16,8 @@
  *     (sandboxed plugins, Workers Paid, implies --plan paid); `pnpm plugin sandbox on` makes it the default
  *   node scripts/deploy.mjs --only api --wrangler-config path/to/wrangler.jsonc
  *     --health-only # isolated custom config: verify deployment + /health, not production bindings
+ *   node scripts/deploy.mjs --only api --bootstrap --api-url https://api.example.com
+ *     # initial API deploy: verify deployment + /health; defer /readyz until Platform setup
  *   node scripts/deploy.mjs --migrate-only   # apply remote D1 migrations
  *   node scripts/deploy.mjs --migrate-only --local  # apply local D1 migrations only
  *
@@ -61,6 +63,7 @@ const migrateOnly = args.includes("--migrate-only");
 const local = args.includes("--local");
 const dryRun = args.includes("--dry-run");
 const healthOnly = args.includes("--health-only");
+const bootstrap = args.includes("--bootstrap");
 const helpRequested = args.includes("--help") || args.includes("-h");
 const versionRequested = args.includes("--version");
 const wranglerConfigArgIndex = args.indexOf("--wrangler-config");
@@ -1151,11 +1154,18 @@ export async function verifyStorefrontDeploy(options = {}, deps = {}) {
   await warmStorefrontAfterDeployImpl(storefrontUrl, options.deploymentUrls?.apiUrl ?? null, expectedBuildId);
 }
 
-async function verifyApiDeploy(config, apiWranglerConfigPath = null, options = {}) {
+export async function verifyApiDeploy(config, apiWranglerConfigPath = null, options = {}, deps = {}) {
+  const {
+    runJsonImpl = runJson,
+    verifyHttpOkImpl = verifyHttpOk,
+    sampleApiReadinessImpl = sampleApiReadiness,
+    log = console.log,
+    warn = console.warn,
+  } = deps;
   const configFlag = apiWranglerConfigPath
     ? ` --config ${shellQuote(apiWranglerConfigPath)}`
     : "";
-  const deployments = runJson(
+  const deployments = runJsonImpl(
     `${pnpm} exec wrangler deployments list --json${configFlag}`,
     "Verify latest API Worker deployment",
     apiDir,
@@ -1165,23 +1175,30 @@ async function verifyApiDeploy(config, apiWranglerConfigPath = null, options = {
   if (!latest || !deployedVersion?.version_id) {
     throw new Error("Could not prove the latest API Worker deployment is serving one version at 100%.");
   }
-  console.log(`✓ Latest API deployment serves ${deployedVersion.version_id} at 100%.`);
+  log(`✓ Latest API deployment serves ${deployedVersion.version_id} at 100%.`);
 
   const apiBaseUrl = options.deploymentUrls?.apiUrl ?? null;
   if (!apiBaseUrl) {
-    console.warn(
+    if (options.bootstrap) {
+      throw new Error("--bootstrap requires an explicit public API URL; refusing to skip live API /health verification.");
+    }
+    warn(
       "⚠ Skipped live API /health and /readyz verification: the public API origin is unknown "
       + `(Wrangler config carries no vars). To verify the live API, ${API_URL_HINT}.`,
     );
     return;
   }
 
-  await verifyHttpOk(buildApiV1Url(apiBaseUrl, "/health"), "Verify live API /health");
-  if (options.healthOnly) {
-    console.log("✓ Custom API health-only verification skipped production binding readiness checks.");
+  await verifyHttpOkImpl(buildApiV1Url(apiBaseUrl, "/health"), "Verify live API /health");
+  if (options.bootstrap) {
+    log("ℹ API /readyz readiness verification deferred until Platform configuration is completed (first-admin setup).");
     return;
   }
-  await sampleApiReadiness(apiBaseUrl, {
+  if (options.healthOnly) {
+    log("✓ Custom API health-only verification skipped production binding readiness checks.");
+    return;
+  }
+  await sampleApiReadinessImpl(apiBaseUrl, {
     migrationsApplied: options.migrationsApplied === true,
     expectedDatabaseProvider: options.databaseProvider,
   });
@@ -1246,13 +1263,41 @@ export async function reportFirstAdminSetupKey(apiBaseUrl, {
     log(`\n▶ First-admin setup key\n  This store has no admin yet. ${SETUP_KEY_HINT}`);
     return null;
   }
-  const { deriveRuntimeSecret } = await import(new URL("../packages/shared/src/runtime-secrets.ts", import.meta.url).href);
-  const key = await deriveRuntimeSecret(master, "admin-setup");
+  const { deriveRuntimeSecret, RUNTIME_SECRET_PURPOSES } = await import(new URL("../packages/shared/src/runtime-secrets.ts", import.meta.url).href);
+  const key = await deriveRuntimeSecret(master, RUNTIME_SECRET_PURPOSES.ADMIN_SETUP_TOKEN);
   log("\n▶ First-admin setup key");
   log("  This store has no admin yet. Open the dashboard's /auth/setup page and paste this key:");
   log(`  ${key}`);
   log("  It stops mattering once the first admin exists. Clear the terminal scrollback when you are done.");
   return key;
+}
+
+/** Initial API deployments may defer /readyz until Platform configuration is completed. */
+export function assertBootstrapDeploymentOptions({
+  bootstrap: bootstrapMode = false,
+  apiUrl = null,
+  provider = "d1",
+  onlyTarget = null,
+  migrateOnly: migrate = false,
+  local: localMode = false,
+  healthOnly: health = false,
+} = {}) {
+  if (!bootstrapMode) return;
+  if (migrate) throw new Error("--bootstrap cannot be combined with --migrate-only.");
+  if (localMode) throw new Error("--bootstrap cannot be combined with --local.");
+  if (health) throw new Error("--bootstrap cannot be combined with --health-only.");
+  if (provider !== "d1") {
+    throw new Error("--bootstrap skips /readyz verification, so it is supported only for D1 deployments.");
+  }
+  if (onlyTarget === "storefront") {
+    throw new Error("--bootstrap applies only to API Worker deployments.");
+  }
+  if (!apiUrl) {
+    throw new Error(
+      "--bootstrap requires an explicit public API URL: pass --api-url "
+      + "(or set MAVEN_API_URL; SCALIUS_API_URL is also accepted).",
+    );
+  }
 }
 
 export async function verifyPostDeployTarget(
@@ -1322,6 +1367,7 @@ Options:
   --plugin-sandbox              Bind Worker Loader for sandboxed plugins (API only; implies paid)
   --wrangler-config <path>      Custom API Wrangler config (supported with --only api)
   --health-only                 Health-only verification (requires --wrangler-config)
+  --bootstrap                   Initial API deploy: verify /health, defer /readyz until Platform setup (requires --api-url)
   --database-provider <name>    Database provider (default: d1)
   --database-target-host <host> External database host (required for external providers)
   --api-url <origin>            Public API origin for verification
@@ -1421,6 +1467,20 @@ export async function main() {
       apiUrl: deploymentUrls.apiUrl,
       onlyTarget: requestedTarget,
       dryRun, migrateOnly, local, healthOnly,
+    });
+  } catch (error) {
+    console.error(`✗ ${error.message}`);
+    process.exit(1);
+  }
+  try {
+    assertBootstrapDeploymentOptions({
+      bootstrap,
+      apiUrl: deploymentUrls.apiUrl,
+      provider: databaseProvider,
+      onlyTarget: requestedTarget,
+      migrateOnly,
+      local,
+      healthOnly,
     });
   } catch (error) {
     console.error(`✗ ${error.message}`);
@@ -1572,6 +1632,7 @@ export async function main() {
         deploymentUrls,
         migrationsApplied,
         databaseProvider,
+        bootstrap,
       });
       if (requestedTarget === "api") await reportFirstAdminSetupKey(deploymentUrls?.apiUrl ?? null);
       console.log(`\n✓ Deploy complete (${requestedTarget}).`);
@@ -1598,7 +1659,7 @@ export async function main() {
     for (const targetName of deployTargets) {
       const targetConfigPath = targetName === "api" ? apiDeployConfigPath : null;
       deployTarget(targetName, targetConfigPath, plan, pluginSandbox);
-      await verifyPostDeployTarget(targetName, config, targetConfigPath, { deploymentUrls, migrationsApplied, databaseProvider });
+      await verifyPostDeployTarget(targetName, config, targetConfigPath, { deploymentUrls, migrationsApplied, databaseProvider, bootstrap });
     }
     if (deployTargets.includes("api")) await reportFirstAdminSetupKey(deploymentUrls?.apiUrl ?? null);
 

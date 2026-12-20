@@ -61,10 +61,11 @@ export interface PlatformConfig {
   /** Extra origins allowed to make credentialed API requests. */
   corsAllowedOrigins: string[];
   /**
-   * Require the derived `ADMIN_SETUP_TOKEN` header on `POST /api/v1/setup`.
-   * On for a new store (audit R2 F9: whoever reached setup first after a
-   * deploy became its owner); `pnpm run deploy` prints the key. A saved
-   * document keeps its own value, so an existing store is unaffected.
+   * Legacy setting retained for settings/API compatibility only. It never
+   * controls first-admin setup authentication: `POST /api/v1/setup` always
+   * requires the derived `ADMIN_SETUP_TOKEN` header regardless of this stored
+   * value, even when Platform config is unavailable. Kept so existing stored
+   * documents and the settings API remain compatible.
    */
   setupTokenRequired: boolean;
   identityHandoff: IdentityHandoffConfig;
@@ -399,8 +400,8 @@ export function normalizePlatformConfig(raw: unknown): PlatformConfig {
     mediaUrl: normalizeMediaBaseUrl(source.mediaUrl),
     customerAuthCookieDomain: normalizeCookieDomain(source.customerAuthCookieDomain),
     corsAllowedOrigins: normalizeCorsOrigins(source.corsAllowedOrigins),
-    // No document at all is a new store: it needs the key (audit R2 F9). A
-    // stored document keeps its own choice, so an existing store is unaffected.
+    // Legacy compatibility only: `POST /api/v1/setup` always enforces the
+    // derived `ADMIN_SETUP_TOKEN` regardless of this stored setting.
     setupTokenRequired: raw && typeof raw === "object"
       ? source.setupTokenRequired === true
       : EMPTY_PLATFORM_CONFIG.setupTokenRequired,
@@ -425,9 +426,10 @@ export function normalizeStoreDefaults(source: {
 
 /**
  * Local development: when the current request arrives on a loopback origin,
- * unset platform URLs fall back and first-admin setup needs no key, so
- * `pnpm dev` needs no configuration. The API and media origins are the API's
- * own request origin, so a parallel stack on a non-default port never points
+ * unset platform URLs fall back so `pnpm dev` needs no configuration. The
+ * legacy setup flag remains false here for compatibility, but it never
+ * disables the always-required first-admin setup token. The API and media
+ * origins are the API's own request origin, so a parallel stack on a non-default port never points
  * its storefront at another stack's :8787; the storefront and dashboard fall
  * back to the fixed default ports (`scripts/dev.sh` saves the real ones).
  * Production origins are never guessed, and a production request never

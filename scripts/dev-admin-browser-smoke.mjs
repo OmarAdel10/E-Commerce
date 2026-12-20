@@ -19,6 +19,7 @@ import {
   assertPassword,
   assertSafeLocalMutationUrl,
   assertStringOptions,
+  getLocalAdminSetupHeaders,
   parseOptions,
   resolveLocalStatePath,
   resolvePnpmExecutable,
@@ -1094,11 +1095,12 @@ async function ensureLocalAdmin(config) {
     };
   }
 
+  const setupHeaders = await getLocalAdminSetupHeaders({ apiDir: resolve(__dirname, "..", "apps", "api") });
   const created = await requestApiJson(config, "POST", "/api/v1/setup", {
     name: config.name,
     email: config.email,
     password: config.password,
-  }, [201]);
+  }, [201], setupHeaders);
   const createdData = unwrapData(created.body);
 
   return {
@@ -1191,8 +1193,8 @@ async function signInAdmin(config) {
   };
 }
 
-async function requestApiJson(config, method, path, body, expectedStatuses = [200]) {
-  return requestJson(config.apiBaseUrl, method, path, body, expectedStatuses);
+async function requestApiJson(config, method, path, body, expectedStatuses = [200], extraHeaders = {}) {
+  return requestJson(config.apiBaseUrl, method, path, body, expectedStatuses, extraHeaders);
 }
 
 async function requestAdminJson(config, method, path, body, cookieHeader, expectedStatuses = [200]) {

@@ -386,21 +386,14 @@ function ConnectedSitesFields() {
   );
 }
 
-function SetupTokenCheckbox() {
+function SetupTokenRequirement() {
   const t = useMessages(advancedSettingsMessages);
-  const canEdit = useCanEdit();
-  // The page save bar saves it, so it is a checkbox (DESIGN F9).
-  const { values, setValue } = usePlatformForm((draft) => ({ setupTokenRequired: draft.setupTokenRequired }));
+  // No longer a setting: first-admin setup always requires the derived setup
+  // token, so this is an explanatory, non-interactive indication (not a choice).
   return (
     <div className="border-t border-border px-4 py-3">
-      <SettingsCheckbox
-        id="setup-token-required"
-        label={t("setupTokenLabel")}
-        help={t("setupTokenHelp")}
-        checked={Boolean(values.setupTokenRequired)}
-        disabled={!canEdit}
-        onCheckedChange={(value) => setValue("setupTokenRequired", value)}
-      />
+      <p className="text-body font-medium">{t("setupTokenLabel")}</p>
+      <p className="text-body text-muted-foreground">{t("setupTokenHelp")}</p>
     </div>
   );
 }
@@ -442,7 +435,7 @@ export function SignInAccessCard() {
           >
             <ConnectedSitesFields />
           </SettingsDialog>
-          <SetupTokenCheckbox />
+          <SetupTokenRequirement />
         </>
       }
     />

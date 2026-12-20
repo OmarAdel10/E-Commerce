@@ -77,7 +77,7 @@ SDK call (@scalius/api-client/sdk) unwrapped once by apiData() in src/lib/api.ts
 - Forms register with `SaveBar`, which owns Save, Discard and the error banner. `UnsavedChangesGuard` blocks navigation and the browser `beforeunload` while a form is dirty.
 - `useEntityFormSubmit()` creates or updates a record, invalidates the listed query keys and rejects with `SaveNotCompleted` on failure.
 - Checkout settings read `/api/v1/admin/settings/checkout-readiness`. Requiring customer accounts stays blocked until customer sign-in is usable.
-- Platform settings: Settings > Store details > Web addresses sets the public origins (`StoreSettings.tsx`). Settings > Advanced > Sign-in and access sets single sign-on, the customer cookie domain, extra CORS origins and the setup token (`AdvancedSettings.tsx`). Both use `GET` and `PUT /api/v1/admin/settings/platform`. The Workers read the public part at `GET /api/v1/platform`.
+- Platform settings: Settings > Store details > Web addresses sets the public origins (`StoreSettings.tsx`). Settings > Advanced > Sign-in and access sets single sign-on, the customer cookie domain and extra CORS origins (`AdvancedSettings.tsx`); the first-admin setup key is shown there as a non-interactive note because it is always required. Both use `GET` and `PUT /api/v1/admin/settings/platform`. The Workers read the public part at `GET /api/v1/platform`.
 
 ## Copy and language
 
