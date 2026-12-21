@@ -192,7 +192,7 @@ Wrangler configs declare resource bindings only and carry no `vars`, except `LOC
 - The API Worker resolves the document once per invocation in `runtime/runtime-env.ts`, through the `platform` domain only, so the entry's static graph stays small. It returns a request-scoped env with the derived secrets and `PLATFORM_CONFIG`. Consumers read fields such as `env.STOREFRONT_URL`.
 - The storefront Worker reads the origins from the platform fields of the layout payload that every page fetches (`applyPlatformOrigins`, `apps/storefront/src/lib/api/runtime.ts`). Its own URL falls back to the request origin. The dashboard SPA calls the same-origin API Worker and needs no origins.
 - `--plan paid` (default Free) generates a Wrangler config with the Paid CPU limit and the build constant `__SCALIUS_PLAN__`. Plan-sized values live in `packages/shared/src/plan-limits.ts` and are read through `planLimits()`. Code never branches on the plan name. See [FREE-PLAN.md](./FREE-PLAN.md).
-- Seven opt-in contracts support automated deployments. All are off by default, except that a new store requires the first-admin setup key outside local development. None adds a `vars` entry or an installed secret. See [AUTOMATED-DEPLOYMENTS.md](./AUTOMATED-DEPLOYMENTS.md).
+- Seven opt-in contracts support automated deployments. All are off by default, except that first-admin setup always requires the derived setup token. None adds a `vars` entry or an installed secret. See [AUTOMATED-DEPLOYMENTS.md](./AUTOMATED-DEPLOYMENTS.md).
 
 ### Build outputs and secrets
 

@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
 import {
   chmodSync,
   cpSync,
@@ -15,6 +16,8 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { assertBootstrapDeploymentOptions } from "./deploy.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SENTINEL_D1_ID = "00000000-0000-0000-0000-000000000000";
@@ -555,6 +558,200 @@ exit 99
       writeFileSync(sentinelConfigPath, sentinelText);
     }
   });
+
+  function runDeployAsync(args, { deploymentsJson = "[]" } = {}) {
+    rmSync(commandLog, { force: true });
+    rmSync(realWranglerMarker, { force: true });
+    const binDir = join(workspace, "bin");
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [deployScript, ...args], {
+        cwd: workspace,
+        env: {
+          ...process.env,
+          PATH: `${binDir}${delimiter}${process.env.PATH || ""}`,
+          SCALIUS_PNPM_BIN: join(binDir, "pnpm"),
+          SCALIUS_PLAN: "",
+          SCALIUS_PLUGIN_SANDBOX: "",
+          SCALIUS_API_URL: "",
+          SCALIUS_STOREFRONT_URL: "",
+          MAVEN_API_URL: "",
+          MAVEN_STOREFRONT_URL: "",
+          MAVEN_PLAN: "",
+          MAVEN_PLUGIN_SANDBOX: "",
+          SCALIUS_WRANGLER_STATE: join(workspace, ".wrangler-state"),
+          DEPLOY_GUARD_COMMAND_LOG: commandLog,
+          DEPLOY_GUARD_DEPLOYMENTS_JSON: deploymentsJson,
+          DEPLOY_GUARD_REAL_WRANGLER_MARKER: realWranglerMarker,
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => { stdout += chunk; });
+      child.stderr.on("data", (chunk) => { stderr += chunk; });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error(`deploy.mjs timed out after ${SCRIPT_TIMEOUT_MS}ms`));
+      }, SCRIPT_TIMEOUT_MS);
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (status) => {
+        clearTimeout(timer);
+        try {
+          if (existsSync(realWranglerMarker)) {
+            throw new Error(
+              "A direct Wrangler executable was reached instead of the fake pnpm shim: "
+              + readFileSync(realWranglerMarker, "utf8").trim(),
+            );
+          }
+          const commands = existsSync(commandLog)
+            ? readFileSync(commandLog, "utf8").trim().split("\n").filter(Boolean).map((line) => {
+                const [cmd, ...commandArgs] = line.split("\t");
+                return { cmd, args: commandArgs };
+              })
+            : [];
+          for (const { cmd } of commands) {
+            if (cmd !== "node" && cmd !== "pnpm") {
+              throw new Error(`Unexpected non-fake command reached: ${cmd}`);
+            }
+          }
+          resolve({ status, stdout, stderr, commands, realWranglerReached: false });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  }
+
+  it("fails --bootstrap preflight without an explicit API URL or with incompatible modes", () => {
+    const cases = [
+      {
+        name: "missing explicit API URL",
+        args: ["--bootstrap", "--only", "api"],
+        pattern: /--bootstrap requires an explicit public API URL/,
+      },
+      {
+        name: "storefront-only target",
+        args: ["--bootstrap", "--only", "storefront", "--api-url", "https://api.example.com"],
+        pattern: /--bootstrap applies only to API Worker deployments/,
+      },
+      {
+        name: "migrate-only",
+        args: ["--bootstrap", "--migrate-only", "--api-url", "https://api.example.com"],
+        pattern: /--bootstrap cannot be combined with --migrate-only/,
+      },
+      {
+        name: "health-only",
+        args: [
+          "--bootstrap", "--health-only", "--only", "api",
+          "--wrangler-config", "apps/api/custom-real.jsonc",
+          "--api-url", "https://api.example.com",
+        ],
+        pattern: /--bootstrap cannot be combined with --health-only/,
+      },
+      {
+        name: "external database provider",
+        args: [
+          "--bootstrap", "--database-provider", "postgres",
+          "--database-target-host", "db.example.com",
+          "--api-url", "https://api.example.com",
+        ],
+        pattern: /--bootstrap skips \/readyz verification.*D1/,
+      },
+    ];
+    for (const testCase of cases) {
+      const result = runDeploy(testCase.args, { deploymentsJson: VALID_DEPLOYMENTS_JSON });
+      expect(result.status, testCase.name).toBe(1);
+      expect(result.stderr, testCase.name).toMatch(testCase.pattern);
+      expect(result.commands, testCase.name).toEqual([]);
+    }
+  });
+
+  it("rejects --bootstrap combined with --local before any remote command", () => {
+    // The CLI cannot reach the --local branch (the earlier "--local requires
+    // --migrate-only" guard fires first), so exercise the exported preflight
+    // assertion directly. In main() this runs before checkRemoteMutationGuard
+    // and before any build, migration, deploy, or other remote command.
+    expect(() =>
+      assertBootstrapDeploymentOptions({
+        bootstrap: true,
+        local: true,
+        apiUrl: "https://api.example.com",
+        provider: "d1",
+        onlyTarget: "api",
+      }),
+    ).toThrow("--bootstrap cannot be combined with --local.");
+  });
+
+  it("verifies /health and defers /readyz for --bootstrap deployments", async () => {
+    const sentinelText = readFileSync(sentinelConfigPath, "utf8");
+    writeJson(sentinelConfigPath, apiConfig("api", { databaseId: REAL_D1_ID }));
+    const requests = [];
+    const server = createServer((request, response) => {
+      requests.push(request.url);
+      if (request.url === "/api/v1/health") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ status: "ok" }));
+        return;
+      }
+      if (request.url === "/api/v1/setup") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({
+          success: true,
+          data: { adminExists: true, setupTokenRequired: true },
+        }));
+        return;
+      }
+      response.writeHead(404, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "not_found" }));
+    });
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const { port } = server.address();
+    try {
+      const result = await runDeployAsync(
+        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`],
+        { deploymentsJson: VALID_DEPLOYMENTS_JSON },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(requests).toContain("/api/v1/health");
+      expect(requests).not.toContain("/api/v1/readyz");
+      expect(result.stdout).toContain("deferred until Platform configuration is completed");
+      expectWranglerCommand(result, ["deploy"]);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolveClose) => server.close(resolveClose));
+      writeFileSync(sentinelConfigPath, sentinelText);
+    }
+  });
+
+  it("fails --bootstrap when live API /health is unhealthy", async () => {
+    const sentinelText = readFileSync(sentinelConfigPath, "utf8");
+    writeJson(sentinelConfigPath, apiConfig("api", { databaseId: REAL_D1_ID }));
+    const requests = [];
+    const server = createServer((request, response) => {
+      requests.push(request.url);
+      response.writeHead(503, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "unhealthy" }));
+    });
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const { port } = server.address();
+    try {
+      const result = await runDeployAsync(
+        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`],
+        { deploymentsJson: VALID_DEPLOYMENTS_JSON },
+      );
+      expect(result.status).toBe(1);
+      expect(requests).toContain("/api/v1/health");
+      expect(requests).not.toContain("/api/v1/readyz");
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolveClose) => server.close(resolveClose));
+      writeFileSync(sentinelConfigPath, sentinelText);
+    }
+  });
 });
 
 describe("Storefront post-deployment verification path", () => {
@@ -737,5 +934,146 @@ describe("verifyStorefrontDeploy selects the homepage path", () => {
     // If the call site were reverted to "/health", this would contain "/health".
     expect(calledPaths).toEqual(["/"]);
     expect(calledPaths).not.toContain("/health");
+  });
+});
+
+describe("verifyApiDeploy initial bootstrap verification mode", () => {
+  const config = { name: "api" };
+  const apiUrl = "https://api.example.com";
+  const deployments = JSON.parse(VALID_DEPLOYMENTS_JSON);
+
+  function apiVerificationDeps() {
+    const runJsonCalls = [];
+    const healthCalls = [];
+    const readinessCalls = [];
+    const logs = [];
+    const warnings = [];
+    return {
+      runJsonCalls,
+      healthCalls,
+      readinessCalls,
+      logs,
+      warnings,
+      deps: {
+        runJsonImpl: (command, label, cwd) => {
+          runJsonCalls.push({ command, label, cwd });
+          return deployments;
+        },
+        verifyHttpOkImpl: async (url, label) => {
+          healthCalls.push({ url, label });
+        },
+        sampleApiReadinessImpl: async (url, options) => {
+          readinessCalls.push({ url, options });
+        },
+        log: (...args) => logs.push(args.join(" ")),
+        warn: (...args) => warnings.push(args.join(" ")),
+      },
+    };
+  }
+
+  it("preserves full /health and /readyz verification in normal mode", async () => {
+    const { verifyApiDeploy } = await import("./deploy.mjs");
+    expect(typeof verifyApiDeploy).toBe("function");
+    const capture = apiVerificationDeps();
+
+    await verifyApiDeploy(
+      config,
+      null,
+      {
+        deploymentUrls: { apiUrl },
+        migrationsApplied: true,
+        databaseProvider: "d1",
+      },
+      capture.deps,
+    );
+
+    expect(capture.runJsonCalls).toHaveLength(1);
+    expect(capture.runJsonCalls[0].command).toContain("wrangler deployments list --json");
+    expect(capture.healthCalls).toEqual([
+      { url: `${apiUrl}/api/v1/health`, label: "Verify live API /health" },
+    ]);
+    expect(capture.readinessCalls).toEqual([
+      {
+        url: apiUrl,
+        options: { migrationsApplied: true, expectedDatabaseProvider: "d1" },
+      },
+    ]);
+  });
+
+  it("still fails normal mode when /readyz readiness verification fails", async () => {
+    const { verifyApiDeploy } = await import("./deploy.mjs");
+    expect(typeof verifyApiDeploy).toBe("function");
+    const capture = apiVerificationDeps();
+    capture.deps.sampleApiReadinessImpl = async () => {
+      throw new Error("API /readyz did not recover during deploy verification.");
+    };
+
+    await expect(verifyApiDeploy(
+      config,
+      null,
+      { deploymentUrls: { apiUrl }, migrationsApplied: false, databaseProvider: "d1" },
+      capture.deps,
+    )).rejects.toThrow("API /readyz did not recover during deploy verification.");
+    expect(capture.healthCalls).toHaveLength(1);
+  });
+
+  it("verifies /health and defers /readyz in explicit bootstrap mode", async () => {
+    const { verifyApiDeploy } = await import("./deploy.mjs");
+    expect(typeof verifyApiDeploy).toBe("function");
+    const capture = apiVerificationDeps();
+
+    await verifyApiDeploy(
+      config,
+      null,
+      {
+        deploymentUrls: { apiUrl },
+        bootstrap: true,
+        migrationsApplied: false,
+        databaseProvider: "d1",
+      },
+      capture.deps,
+    );
+
+    expect(capture.runJsonCalls).toHaveLength(1);
+    expect(capture.healthCalls).toEqual([
+      { url: `${apiUrl}/api/v1/health`, label: "Verify live API /health" },
+    ]);
+    expect(capture.readinessCalls).toEqual([]);
+    const output = capture.logs.join("\n");
+    expect(output).toMatch(/API \/readyz readiness verification deferred until Platform configuration is completed/i);
+  });
+
+  it("rejects bootstrap mode without an explicit API URL instead of skipping live checks", async () => {
+    const { verifyApiDeploy } = await import("./deploy.mjs");
+    expect(typeof verifyApiDeploy).toBe("function");
+    const capture = apiVerificationDeps();
+
+    await expect(verifyApiDeploy(
+      config,
+      null,
+      { deploymentUrls: {}, bootstrap: true },
+      capture.deps,
+    )).rejects.toThrow(/--bootstrap requires an explicit public API URL/);
+    expect(capture.healthCalls).toEqual([]);
+    expect(capture.readinessCalls).toEqual([]);
+    expect(capture.warnings).toEqual([]);
+  });
+
+  it("fails bootstrap mode when live API /health is unhealthy", async () => {
+    const { verifyApiDeploy } = await import("./deploy.mjs");
+    expect(typeof verifyApiDeploy).toBe("function");
+    const capture = apiVerificationDeps();
+    capture.deps.verifyHttpOkImpl = async () => {
+      throw new Error("Verify live API /health returned 503: unhealthy");
+    };
+
+    await expect(verifyApiDeploy(
+      config,
+      null,
+      { deploymentUrls: { apiUrl }, bootstrap: true },
+      capture.deps,
+    )).rejects.toThrow("Verify live API /health returned 503: unhealthy");
+    expect(capture.readinessCalls).toEqual([]);
+    expect(capture.logs.join("\n")).not.toContain("deferred until Platform configuration is completed");
   });
 });

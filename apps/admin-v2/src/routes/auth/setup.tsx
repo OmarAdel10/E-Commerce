@@ -11,13 +11,14 @@ export const Route = createFileRoute("/auth/setup")({
     const { adminExists } = await readDashboardSession();
     if (adminExists) throw redirect({ to: "/auth/login" });
   },
-  // The API decides whether setup is token-gated (Platform setting). A
-  // failed read must not block the form: the API rejects an unaccompanied
-  // request anyway, so the gate is never weakened by guessing here.
+  // The API always requires the setup token, so the fallback is `true`: a
+  // failed status read still shows the key field instead of hiding it. The
+  // API rejects a missing or wrong token anyway, so the gate is never
+  // weakened by guessing here.
   loader: async () => ({
     setupTokenRequired: await apiData(getApiV1Setup())
       .then((status) => status.setupTokenRequired === true)
-      .catch(() => false),
+      .catch(() => true),
   }),
   head: () => pageHead("setup"),
   component: SetupPage,

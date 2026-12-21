@@ -209,10 +209,10 @@ Public origins are database-backed settings, not environment variables. The API 
 | Image address (`mediaUrl`) | Same | Public base URL of the media bucket's custom domain |
 | Shared sign-in domain | Settings > Advanced > Sign-in and access | `Domain` of customer session cookies across subdomains |
 | Sites allowed to call your store | Same | Extra CORS origins for credentialed API requests |
-| Setup key for the first admin | Same | Gates `POST /api/v1/setup` behind a derived token |
+| Setup key for the first admin | Same | Legacy setting retained for compatibility; `POST /api/v1/setup` always requires the derived setup token |
 | Single sign-on | Same | Identity handoff (issuer, audience, JWKS URL, password sign-in lock) |
 
-Single sign-on is an opt-in contract ([docs/AUTOMATED-DEPLOYMENTS.md](docs/AUTOMATED-DEPLOYMENTS.md)); leave it off for a hand-installed store. The first-admin setup key is on for a new store everywhere but local development, so nobody else can claim it first. `GET /api/v1/platform` returns the four origins and the two opt-in flags (`Cache-Control: no-store`). `GET /api/v1/readyz` reports a `platform_config` problem until all four origins are set.
+Single sign-on is an opt-in contract ([docs/AUTOMATED-DEPLOYMENTS.md](docs/AUTOMATED-DEPLOYMENTS.md)); leave it off for a hand-installed store. First-admin setup always requires the derived setup token, including in local development, so nobody else can claim the store first. `GET /api/v1/platform` returns the four origins and the two opt-in flags (`Cache-Control: no-store`). `GET /api/v1/readyz` reports a `platform_config` problem until all four origins are set.
 
 Provider and integration settings live in the dashboard under Settings > Payments, Shipping and delivery, Notifications and Integrations.
 
@@ -274,6 +274,7 @@ The pipeline runs these steps in order:
 | `--only api` or `--only storefront` | Deploy one Worker (`pnpm run deploy:api`, `deploy:storefront`) |
 | `--plan paid` | Workers Paid profile: CPU limit and larger per-invocation batches. The default is Free ([docs/FREE-PLAN.md](docs/FREE-PLAN.md)) |
 | `--plugin-sandbox` | Bind the Worker Loader for sandboxed plugins (Workers Paid; implies `--plan paid`) |
+| `--bootstrap` | Initial D1 API deploy: requires `--api-url`, verifies `/health`, and defers `/readyz` until Platform setup ([docs/AUTOMATED-DEPLOYMENTS.md](docs/AUTOMATED-DEPLOYMENTS.md)) |
 | `--dry-run` | Typecheck, build, run the dist checks and `check:env`, and bundle each Worker with the chosen plan's Wrangler config (`wrangler deploy --dry-run`); uploads nothing |
 
 The Wrangler configs carry no `vars`, so the script learns your origins from its arguments:
@@ -283,11 +284,11 @@ The Wrangler configs carry no `vars`, so the script learns your origins from its
 | API | `--api-url` or `SCALIUS_API_URL` |
 | Storefront | `--storefront-url` or `SCALIUS_STOREFRONT_URL`, then the `custom_domain` route in `apps/storefront/wrangler.jsonc`, then the Platform `storefrontUrl` read from the API |
 
-Without an API origin, the deploy succeeds but skips live `/health` and `/readyz` verification and warms only the static storefront paths, not the product and category paths read from the API. The script warns when the deploy target and the Platform `storefrontUrl` differ.
+Without an API origin, a normal deploy succeeds but skips live `/health` and `/readyz` verification and warms only the static storefront paths, not the product and category paths read from the API. `--bootstrap` refuses to run without an API origin and always verifies `/health`. The script warns when the deploy target and the Platform `storefrontUrl` differ.
 
 ### 4. Complete Platform settings
 
-1. Open the dashboard and create the first admin at `/auth/setup` with the setup key the deploy printed (or `pnpm secret:derive --purpose admin-setup`). A new store asks for it, so nobody else can claim the store first.
+1. Open the dashboard and create the first admin at `/auth/setup` with the setup key the deploy printed (or `pnpm secret:derive --purpose admin-setup`). First-admin setup always requires it, so nobody else can claim the store first.
 2. Fill the four web addresses in Settings > Store details.
 
 Until you do, `/api/v1/readyz` reports a `platform_config` problem. The storefront's credentialed features (cart, customer sign-in) fail, because CORS and cookie settings derive from these origins.

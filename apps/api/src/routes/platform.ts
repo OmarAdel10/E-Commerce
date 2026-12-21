@@ -14,7 +14,7 @@ export const publicPlatformConfigSchema = z.object({
   /** May carry a path prefix when the dashboard is served below a host root. */
   dashboardUrl: z.string(),
   mediaUrl: z.string(),
-  /** Opt-in automation contracts. Dashboard sign-in verifies handoff tokens with these. */
+  /** Legacy first-admin flag, echoed for compatibility; it never gates `POST /api/v1/setup` (the token is always required). `identityHandoff` below is the opt-in sign-in contract verified at dashboard sign-in. */
   setupTokenRequired: z.boolean(),
   identityHandoff: z.object({
     enabled: z.boolean(),

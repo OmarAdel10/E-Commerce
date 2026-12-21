@@ -4,18 +4,18 @@ This page is for operators who run a control plane that installs, upgrades and o
 
 Every contract:
 
-- is off by default, so an existing store behaves as before (the setup key, contract 1, is on for a new store);
+- is off by default, so an existing store behaves as before (contract 1, the first-admin setup token, is always enforced);
 - works on D1, TursoDB and PostgreSQL;
 - adds no Wrangler `vars` and no installed secret. Every key is HKDF-derived from `SCALIUS_SECRET`, and every flag lives in the Platform settings document;
 - never logs, echoes or returns a derived secret from a Worker.
 
 ## Platform settings
 
-Contracts 1, 2 and 4 are fields of the `platform` settings document. Set them in the dashboard or through the API.
+Contracts 1, 2 and 4 are fields of the `platform` settings document. Set contracts 2 and 4 in the dashboard or through the API; the contract 1 `setupTokenRequired` field is legacy and API-only — it never disables the always-required first-admin key.
 
 | Field | Dashboard location |
 |-------|--------------------|
-| `setupTokenRequired` | Settings > Advanced > Sign-in and access > "Require a setup key for the first admin" |
+| `setupTokenRequired` | Legacy — no dashboard control; first-admin setup always requires the derived key |
 | `identityHandoff` (`enabled`, `issuer`, `audience`, `jwksUrl`, `localLoginDisabled`) | Settings > Advanced > Sign-in and access > "Single sign-on" |
 | `dashboardUrl` | Settings > Store details > Web addresses > "Dashboard address" |
 
@@ -39,9 +39,9 @@ printf %s "$SCALIUS_SECRET" | pnpm secret:derive --purpose admin-setup --stdin
 - The tool derives only these three purposes. It refuses the session, JWT, service-token, agent-pepper and customer-session keys, which only a Worker needs.
 - Rotating `SCALIUS_SECRET` rotates all three keys at once.
 
-## 1. Gated first-admin setup
+## 1. First-admin setup token
 
-A new store has no administrator, and `POST /api/v1/setup` claims the first account. A new store (no saved Platform settings) has `setupTokenRequired` on, so the endpoint also requires the derived token; a saved setting keeps its own value, and local development (a loopback request origin) never asks for it. `pnpm run deploy` prints the token after the API deploy while the store has no admin, derived from `SCALIUS_SECRET` in its environment or typed at a hidden prompt:
+A new store has no administrator, and `POST /api/v1/setup` claims the first account. The endpoint always requires the derived `ADMIN_SETUP_TOKEN` in `X-Scalius-Setup-Token`, including when `PLATFORM_CONFIG` is undefined, a saved Platform setting has `setupTokenRequired: false`, or the request is loopback-local. The legacy `setupTokenRequired` field is retained for settings and API compatibility but never disables this gate. `pnpm run deploy` prints the token after the API deploy while the store has no admin, derived from `SCALIUS_SECRET` in its environment or typed at a hidden prompt:
 
 ```text
 POST /api/v1/setup
@@ -50,8 +50,22 @@ X-Scalius-Setup-Token: <derived admin-setup value>
 
 - The endpoint answers 403 when an administrator already exists. A wrong or missing token is also a 403 (`A valid setup token is required to complete first-admin setup.`).
 - The setup rate limit applies first, so token guesses stay bounded. The token comparison runs in constant time over SHA-256 digests. A rejected attempt logs the client IP and nothing else.
-- If the gate is on and the Worker cannot derive the token, setup answers 503. It never falls open.
-- `GET /api/v1/setup` returns `{ adminExists, setupTokenRequired }`, so a control plane can check the gate first.
+- If the Worker cannot read `ADMIN_SETUP_TOKEN` (or derive it from `SCALIUS_SECRET`), setup answers 503. It never fails open.
+- `GET /api/v1/setup` returns `{ adminExists, setupTokenRequired: true }`, so a control plane can check whether an administrator already exists.
+- When `SCALIUS_SECRET` is present in the deploy environment, `pnpm run deploy` prints the derived setup key to stdout while the store has no admin. In CI or shared-log deploys this can land in build logs; keep `SCALIUS_SECRET` out of shared deploy environments and clear logs and terminal scrollback after first-admin setup. The print is intentional for control planes that capture stdout.
+
+### Initial API deployment (`--bootstrap`)
+
+An initial API deployment has no Platform configuration yet, so normal `/readyz` verification cannot pass until the first admin and store setup are completed. Pass `--bootstrap` to keep every build, migration, deploy and deployment-list check, verify live `/api/v1/health`, and defer only `/api/v1/readyz` with an explicit notice:
+
+```bash
+pnpm run deploy --only api --bootstrap --api-url https://api.example.com
+```
+
+- `--bootstrap` requires an explicit public API origin (`--api-url` or `MAVEN_API_URL`; `SCALIUS_API_URL` is accepted as a fallback).
+- It applies only to D1 API Worker deployments. It cannot be combined with `--only storefront`, `--migrate-only`, `--local`, `--health-only`, or an external database provider; incompatible combinations fail before any remote operation.
+- `--bootstrap` still proves the latest Wrangler deployment serves one version at 100% and verifies `/api/v1/health`; an unhealthy API fails the deploy. It never skips all live verification.
+- Normal deploys (without `--bootstrap`) keep full `/api/v1/health` and `/api/v1/readyz` verification. After Platform configuration and first-admin setup are complete, run a normal deployment verification without `--bootstrap` to prove `/readyz`.
 
 ## 2. Trusted external identity handoff
 

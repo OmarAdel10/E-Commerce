@@ -39,7 +39,7 @@ The admin API accepts four kinds of caller:
 | --- | --- |
 | `BETTER_AUTH_SECRET` (`better-auth-session`) | Signs the staff session cookie. Encrypts 2FA recovery codes. |
 | `CUSTOMER_SESSION_HASH_KEY` (`customer-session-hash`) | Hashes buyer session tokens. |
-| `ADMIN_SETUP_TOKEN` (`admin-setup`) | Optional first-admin setup token. |
+| `ADMIN_SETUP_TOKEN` (`admin-setup`) | Required first-admin setup token. |
 | `FRONT_PROXY_SECRET` (`front-proxy`), `IDENTITY_HANDOFF_SECRET` (`identity-handoff`) | Automation keys. |
 | `JWT_SECRET` (`jwt-signing`), `API_TOKEN` (`service-api-token`), `AGENT_TOKEN_PEPPER` (`agent-token-pepper`) | Service tokens and agent credential hashes. |
 
@@ -187,9 +187,9 @@ Better Auth e-mail sign-up is not atomic on the one-shot proxy adapters. Create 
 
 ## First-admin setup (`admin-setup.ts`)
 
-- `GET /api/v1/setup` returns `{ adminExists, setupTokenRequired }`. `POST /api/v1/setup` creates the first super admin and seeds RBAC.
+- `GET /api/v1/setup` returns `{ adminExists, setupTokenRequired }` (`setupTokenRequired` is always `true`). `POST /api/v1/setup` creates the first super admin and seeds RBAC.
 - D1 decides concurrency: the singleton row `admin_setup_claims` (`first_admin`, 60-second lease) and 5 attempts per hour per IP in `admin_setup_rate_limits`. Do not move this lock out of the database.
-- When the Platform setting `setupTokenRequired` is on (the default for a new store; `pnpm run deploy` prints the key), the request needs the header `X-Scalius-Setup-Token` with the derived `ADMIN_SETUP_TOKEN`. See `docs/AUTOMATED-DEPLOYMENTS.md`.
+- First-admin setup always requires the header `X-Scalius-Setup-Token` with the HKDF-derived `ADMIN_SETUP_TOKEN` (purpose `admin-setup`), after the rate limit. The legacy Platform setting `setupTokenRequired` never disables this gate; `pnpm run deploy` prints the key while the store has no admin. See `docs/AUTOMATED-DEPLOYMENTS.md`.
 
 ## Scanner pairing
 

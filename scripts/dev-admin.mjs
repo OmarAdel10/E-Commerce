@@ -23,6 +23,7 @@ import {
   assertLocalUrl,
   assertPassword,
   assertStringOptions,
+  getLocalAdminSetupHeaders,
   parseOptions,
   resolvePnpmExecutable,
   resolveLocalStatePath,
@@ -346,12 +347,13 @@ export async function createAdmin({ allowExisting }) {
     throw new Error("Admin still exists after auth reset.");
   }
 
+  const setupHeaders = await getLocalAdminSetupHeaders({ apiDir });
   const result = await requestJson("POST", "/api/v1/setup", {
     name: config.name,
     email: config.email,
     password: config.password,
     store: storeSetup(),
-  });
+  }, setupHeaders);
 
   // The API stores its built-in local origins (4322/4323) for a new store; point them at this stack.
   try {
@@ -384,10 +386,11 @@ export function storeSetup(configOverride) {
   };
 }
 
-async function requestJson(method, path, body) {
+async function requestJson(method, path, body, extraHeaders = {}) {
+  const headers = { ...(body ? { "content-type": "application/json" } : {}), ...extraHeaders };
   const response = await fetch(`${config.apiBaseUrl}${path}`, {
     method,
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await response.text();
