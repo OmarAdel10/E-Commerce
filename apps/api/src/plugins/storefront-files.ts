@@ -19,6 +19,7 @@ function isSafeKeySegment(value: string): boolean {
     typeof value === "string" &&
     value.length > 0 &&
     value.length <= 200 &&
+    // eslint-disable-next-line no-control-regex -- intentional control-char rejection in key-segment validation
     !/[\\/%?#\u0000-\u001f\u007f]/.test(value) &&
     value !== "." &&
     value !== ".." &&
@@ -28,6 +29,7 @@ function isSafeKeySegment(value: string): boolean {
 
 function isSafeStorefrontPath(path: string): boolean {
   if (typeof path !== "string" || path.length === 0 || path.length > 200) return false;
+  // eslint-disable-next-line no-control-regex -- intentional control-char rejection in storefront path validation
   if (/[\\%?#\s\u0000-\u001f\u007f]/.test(path)) return false;
   if (path.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) return false;
   return STOREFRONT_FILE_PATH.test(path) && Boolean(storefrontFileContentType(path));

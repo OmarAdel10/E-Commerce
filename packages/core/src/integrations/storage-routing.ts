@@ -78,6 +78,7 @@ export class StorageKeyError extends ValidationError {
 
 const MAX_STORAGE_KEY_LENGTH = 512;
 const MAX_PUBLIC_MEDIA_BASE_KEY_LENGTH = 320;
+// eslint-disable-next-line no-control-regex -- intentional control-char rejection in storage key validation
 const INVALID_KEY_CHARACTERS = /[\s\\%?#\u0000-\u001f\u007f]/;
 const PUBLIC_MEDIA_BASE_PATTERN = /^media\/[A-Za-z0-9][A-Za-z0-9/_-]*\.[A-Za-z0-9]{1,10}$/;
 const MEDIA_VARIANT_PATTERN = /^(.+)\/([1-9]\d{0,3})\.webp$/;
