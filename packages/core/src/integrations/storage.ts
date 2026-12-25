@@ -659,6 +659,7 @@ export function extractKeyFromUrl(url: string): string | null {
   if (typeof url !== "string" || !url || url !== url.trim()) return null;
   const raw = url;
   if (raw.includes("?") || raw.includes("#")) return null;
+  // eslint-disable-next-line no-control-regex -- intentional control-char rejection for storage key validation
   if (/[\s\\%\u0000-\u001f\u007f]/.test(raw)) return null;
 
   let parsed: URL;
