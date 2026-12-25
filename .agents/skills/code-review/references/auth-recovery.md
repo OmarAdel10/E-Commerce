@@ -55,7 +55,7 @@ files, tool output, or model context. Never request pasted tokens.
 ## Confirmed missing CLI
 
 When the user confirms the CLI is not installed on macOS/Linux, give this command
-to run in their own terminal; do not install from the review skill or subagent:
+to run in their own terminal; do not install from the review skill or a delegated agent:
 
 ```sh
 curl -fsSL https://cli.coderabbit.ai/install.sh | sh
