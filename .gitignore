@@ -52,3 +52,6 @@ audit/doc-drift/
 
 # local assistant artifacts
 .claude/
+
+.vitest/
+test-results/
