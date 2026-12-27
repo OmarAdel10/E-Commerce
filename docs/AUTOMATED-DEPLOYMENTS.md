@@ -59,7 +59,7 @@ X-Scalius-Setup-Token: <derived admin-setup value>
 An initial API deployment has no Platform configuration yet, so normal `/readyz` verification cannot pass until the first admin and store setup are completed. Pass `--bootstrap` to keep every build, migration, deploy and deployment-list check, verify live `/api/v1/health`, and defer only `/api/v1/readyz` with an explicit notice:
 
 ```bash
-pnpm run deploy --only api --bootstrap --api-url https://api.example.com
+pnpm run deploy --only api --bootstrap --api-url https://api.example.com --yes
 ```
 
 - `--bootstrap` requires an explicit public API origin (`--api-url` or `MAVEN_API_URL`; `SCALIUS_API_URL` is accepted as a fallback).
@@ -194,6 +194,30 @@ Export mode needs no admin origin, credential or session. It opens the source fi
 - The export reads 16 catalog tables and no others, so no order, customer, admin, session, settings or credential row reaches a bundle.
 - The export refuses instead of repairing, and every refusal names the rows in the way: a source at another schema revision, reserved stock or order lines on the exported catalog, a foreign key that points outside the export, or a bad media object key or file.
 - To load a bundle, run `seed.sql` against a freshly migrated, empty catalog at the same schema revision, with `PRAGMA foreign_keys = ON`. It is one transaction, so a load over existing rows aborts and rolls back.
+
+## Deployment confirmation
+
+`pnpm run deploy` (and the `deploy:api` / `deploy:storefront` variants) confirm every remote-mutating run before its first remote command — D1 migrations and Worker deploys included. One confirmation covers the whole run: migrations, deploys and post-deploy verification.
+
+- Interactive terminals: the script prints an operation summary (target, database provider and D1 id, plan) and requires the operator to type `deploy` exactly. Any other, empty or cancelled input aborts with a non-zero exit before any Wrangler command runs.
+- Non-interactive runs (CI, pipes, scripts): without `--yes` the script refuses before any remote command with an actionable error. Pass `--yes` to approve automatically:
+
+```bash
+# Interactive: prints a summary, then requires typing "deploy"
+pnpm run deploy
+
+# Automated: --yes approves without a prompt
+pnpm run deploy --only storefront --yes
+```
+
+- Never prompted: `--dry-run` and `--migrate-only --local` change nothing remotely and never ask.
+- `--health-only` is a remote-mutating mode, not a read-only check: it applies migrations and deploys, and only lightens the post-deploy verification. It requires confirmation like any remote mode.
+- `--bootstrap` keeps its preflight assertions first; confirmation runs after preflight and before the first remote command. Setup-key reporting is unchanged.
+- Argument and combination guards reject invalid combinations before confirmation and before any remote command.
+- A refused or cancelled run performs zero remote Wrangler calls, including remote reads such as the pending-migrations list.
+- `SCALIUS_DEPLOY_CONFIRM_TTY=1` is a test-only hatch that forces the interactive prompt where no real terminal exists. It can only turn a non-interactive refusal into a prompt — it never bypasses the exact `deploy` match — and fails closed on empty input.
+
+Scripted deployments that call `pnpm run deploy` non-interactively must pass `--yes`; this is an intentional safety change.
 
 ## Verification
 

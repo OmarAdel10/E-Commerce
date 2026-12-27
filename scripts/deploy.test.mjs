@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { assertBootstrapDeploymentOptions } from "./deploy.mjs";
+import { assertBootstrapDeploymentOptions, confirmRemoteDeployment } from "./deploy.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SENTINEL_D1_ID = "00000000-0000-0000-0000-000000000000";
@@ -153,7 +153,7 @@ exit 99
     if (workspace) rmSync(workspace, { recursive: true, force: true });
   });
 
-  function runDeploy(args, { deploymentsJson = "[]" } = {}) {
+  function runDeploy(args, { deploymentsJson = "[]", input, env = {} } = {}) {
     rmSync(commandLog, { force: true });
     rmSync(realWranglerMarker, { force: true });
     const binDir = join(workspace, "bin");
@@ -175,9 +175,12 @@ exit 99
         DEPLOY_GUARD_COMMAND_LOG: commandLog,
         DEPLOY_GUARD_DEPLOYMENTS_JSON: deploymentsJson,
         DEPLOY_GUARD_REAL_WRANGLER_MARKER: realWranglerMarker,
+        SCALIUS_DEPLOY_CONFIRM_TTY: "",
+        ...env,
       },
       encoding: "utf8",
       timeout: SCRIPT_TIMEOUT_MS,
+      ...(input === undefined ? {} : { input }),
     });
     if (existsSync(realWranglerMarker)) {
       throw new Error(
@@ -437,7 +440,7 @@ exit 99
   const validRemotePaths = [
     {
       name: "normal full deploy",
-      args: [],
+      args: ["--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expectWranglerCommand(result, ["d1", "migrations", "apply", "--remote"]);
@@ -446,7 +449,7 @@ exit 99
     },
     {
       name: "--only api",
-      args: ["--only", "api"],
+      args: ["--only", "api", "--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expect(result.status).toBe(0);
@@ -456,7 +459,7 @@ exit 99
     },
     {
       name: "--only storefront",
-      args: ["--only", "storefront"],
+      args: ["--only", "storefront", "--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expectWranglerCommand(result, ["deploy", "--config", "dist/server/wrangler.json"]);
@@ -465,7 +468,7 @@ exit 99
     },
     {
       name: "--migrate-only",
-      args: ["--migrate-only"],
+      args: ["--migrate-only", "--yes"],
       deploymentsJson: "[]",
       check(result) {
         expect(result.status).toBe(0);
@@ -479,6 +482,7 @@ exit 99
         "--database-provider", "postgres",
         "--database-target-host", "db.example.com",
         "--api-url", "https://api.example.com",
+        "--yes",
       ],
       deploymentsJson: "[]",
       check(result) {
@@ -488,7 +492,7 @@ exit 99
     },
     {
       name: "--only api --wrangler-config --health-only",
-      args: ["--only", "api", "--wrangler-config", "apps/api/custom-real.jsonc", "--health-only"],
+      args: ["--only", "api", "--wrangler-config", "apps/api/custom-real.jsonc", "--health-only", "--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expect(result.status).toBe(0);
@@ -500,7 +504,7 @@ exit 99
     },
     {
       name: "--only api --plugin-sandbox",
-      args: ["--only", "api", "--plugin-sandbox"],
+      args: ["--only", "api", "--plugin-sandbox", "--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expect(result.status).toBe(0);
@@ -509,7 +513,7 @@ exit 99
     },
     {
       name: "--only api --plan paid",
-      args: ["--only", "api", "--plan", "paid"],
+      args: ["--only", "api", "--plan", "paid", "--yes"],
       deploymentsJson: VALID_DEPLOYMENTS_JSON,
       check(result) {
         expect(result.status).toBe(0);
@@ -548,7 +552,7 @@ exit 99
     rmSync(workspaceGeneratedConfigPath, { force: true });
     try {
       writeJson(sentinelConfigPath, apiConfig("api", { databaseId: REAL_D1_ID }));
-      const result = runDeploy(["--only", "api", "--plugin-sandbox"], {
+      const result = runDeploy(["--only", "api", "--plugin-sandbox", "--yes"], {
         deploymentsJson: VALID_DEPLOYMENTS_JSON,
       });
       expect(result.status).toBe(0);
@@ -559,7 +563,7 @@ exit 99
     }
   });
 
-  function runDeployAsync(args, { deploymentsJson = "[]" } = {}) {
+  function runDeployAsync(args, { deploymentsJson = "[]", input, env = {} } = {}) {
     rmSync(commandLog, { force: true });
     rmSync(realWranglerMarker, { force: true });
     const binDir = join(workspace, "bin");
@@ -582,7 +586,10 @@ exit 99
           DEPLOY_GUARD_COMMAND_LOG: commandLog,
           DEPLOY_GUARD_DEPLOYMENTS_JSON: deploymentsJson,
           DEPLOY_GUARD_REAL_WRANGLER_MARKER: realWranglerMarker,
+          SCALIUS_DEPLOY_CONFIRM_TTY: "",
+          ...env,
         },
+        ...(input === undefined ? {} : { input }),
       });
       let stdout = "";
       let stderr = "";
@@ -712,7 +719,7 @@ exit 99
     const { port } = server.address();
     try {
       const result = await runDeployAsync(
-        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`],
+        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`, "--yes"],
         { deploymentsJson: VALID_DEPLOYMENTS_JSON },
       );
       expect(result.status, result.stderr).toBe(0);
@@ -740,7 +747,7 @@ exit 99
     const { port } = server.address();
     try {
       const result = await runDeployAsync(
-        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`],
+        ["--only", "api", "--bootstrap", "--api-url", `http://127.0.0.1:${port}`, "--yes"],
         { deploymentsJson: VALID_DEPLOYMENTS_JSON },
       );
       expect(result.status).toBe(1);
@@ -750,6 +757,437 @@ exit 99
       server.closeAllConnections?.();
       await new Promise((resolveClose) => server.close(resolveClose));
       writeFileSync(sentinelConfigPath, sentinelText);
+    }
+  });
+
+  function wranglerCalls(result) {
+    return result.commands.filter(
+      ({ cmd, args }) => cmd === "pnpm" && args[0] === "exec" && args[1] === "wrangler",
+    );
+  }
+
+  function withRealD1Config(body) {
+    const sentinelText = readFileSync(sentinelConfigPath, "utf8");
+    writeFileSync(
+      sentinelConfigPath,
+      JSON.stringify(apiConfig("api", { databaseId: REAL_D1_ID }), null, 2),
+    );
+    try {
+      return body();
+    } finally {
+      writeFileSync(sentinelConfigPath, sentinelText);
+    }
+  }
+
+  it("refuses every remote mode without --yes before any Wrangler call, including --health-only", () => {
+    withRealD1Config(() => {
+      const modes = [
+        { name: "full deploy", args: [] },
+        { name: "--only api", args: ["--only", "api"] },
+        { name: "--only storefront", args: ["--only", "storefront"] },
+        { name: "--migrate-only", args: ["--migrate-only"] },
+        {
+          name: "--health-only",
+          args: ["--only", "api", "--wrangler-config", "apps/api/custom-real.jsonc", "--health-only"],
+        },
+        {
+          name: "external database provider",
+          args: [
+            "--database-provider",
+            "postgres",
+            "--database-target-host",
+            "db.example.com",
+            "--api-url",
+            "https://api.example.com",
+          ],
+        },
+      ];
+      for (const mode of modes) {
+        const result = runDeploy(mode.args, { deploymentsJson: VALID_DEPLOYMENTS_JSON });
+        expect(result.status, mode.name).toBe(1);
+        expect(result.stderr, mode.name).toContain("Refusing to deploy non-interactively");
+        expect(result.stderr, mode.name).toContain("--yes");
+        expect(wranglerCalls(result), mode.name).toEqual([]);
+      }
+    });
+  });
+
+  it("proceeds on a TTY when the operator types exactly deploy", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(["--only", "api"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "deploy\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Type "deploy" to continue');
+      expect(result.stdout.split('Type "deploy" to continue').length - 1).toBe(1);
+      expect(result.stdout).toContain("Confirm remote deployment operation");
+      expect(result.stdout).toContain("Mode: --only api");
+      expect(result.stdout).toContain("API worker: api");
+      expect(result.stdout).toContain(`Database: maven-commerce (${REAL_D1_ID})`);
+      expect(result.stdout).toContain("Plan: free");
+      expect(deployWranglerCommands(result).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("proceeds on a TTY for remote --migrate-only after typing deploy and prints the migration summary", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(["--migrate-only"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "deploy\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("Confirm remote D1 migration deploy");
+      expect(result.stdout).toContain('Database: "maven-commerce" (remote)');
+      expect(result.stdout).toContain("Mode: --migrate-only (remote)");
+      expect(result.stdout).toContain("Plan: free");
+      expect(wranglerCalls(result).some(({ args }) => args.includes("migrations"))).toBe(true);
+    });
+  });
+
+  it("proceeds on a TTY for a full deploy after typing deploy", () => {
+    withRealD1Config(() => {
+      const result = runDeploy([], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "deploy\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      // Gate behavior is this test's scope: the prompt, the typed
+      // confirmation, migrations, and both Worker deploys all run. The full
+      // run still exits non-zero at the live Storefront build-propagation
+      // step because the fake harness provides no storefront verification
+      // URL — pre-existing for every confirmation mode (proven identical
+      // with --yes); the pre-existing full-deploy validRemotePaths test
+      // likewise does not assert process status.
+      expect(result.stdout).toContain('Type "deploy" to continue');
+      expect(result.stdout).not.toContain("--yes supplied");
+      expect(result.stdout).toContain("Mode: full deploy (api + storefront)");
+      expect(wranglerCalls(result).some(({ args }) => args.includes("migrations"))).toBe(true);
+      expect(deployWranglerCommands(result).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("labels --health-only as remote-mutating in the TTY summary", () => {
+    const result = runDeploy(
+      ["--only", "api", "--wrangler-config", "apps/api/custom-real.jsonc", "--health-only"],
+      {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "deploy\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("--health-only (remote-mutating; lightened post-deploy verification)");
+    expect(result.stdout).toContain(REAL_D1_ID);
+  });
+
+  it("proceeds on a TTY for --only storefront after typing deploy", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(["--only", "storefront"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "deploy\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      // Status is not asserted: the live storefront verification step needs a
+      // storefront verification URL the fake harness does not provide
+      // (pre-existing for every confirmation mode, including --yes).
+      expect(result.stdout).toContain('Type "deploy" to continue');
+      expect(result.stdout).toContain("Mode: --only storefront");
+      expect(deployWranglerCommands(result).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("prints the external database provider in the TTY summary", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(
+        [
+          "--database-provider",
+          "postgres",
+          "--database-target-host",
+          "db.example.com",
+          "--api-url",
+          "https://api.example.com",
+        ],
+        {
+          deploymentsJson: VALID_DEPLOYMENTS_JSON,
+          input: "deploy\n",
+          env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+        },
+      );
+      // Status is not asserted: the live storefront verification step needs a
+      // storefront verification URL the fake harness does not provide.
+      expect(result.stdout).toContain('Type "deploy" to continue');
+      expect(result.stdout).toContain("Database provider: postgres");
+      expect(deployWranglerCommands(result).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("cancels remote --migrate-only on a TTY with wrong input before any Wrangler call", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(["--migrate-only"], {
+        input: "nope\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Deployment cancelled");
+      expect(wranglerCalls(result)).toEqual([]);
+    });
+  });
+
+  it("cancels a full deploy on a TTY with wrong input before any remote call", () => {
+    withRealD1Config(() => {
+      const result = runDeploy([], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "nope\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Deployment cancelled");
+      expect(result.stdout).toContain('Type "deploy" to continue');
+      expect(result.stdout).toContain("Mode: full deploy (api + storefront)");
+      expect(wranglerCalls(result)).toEqual([]);
+    });
+  });
+
+  it("cancels with a non-zero exit and zero Wrangler calls on wrong, empty, or EOF TTY input", () => {
+    withRealD1Config(() => {
+      const wrong = runDeploy(["--only", "api"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "nope\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(wrong.status).toBe(1);
+      expect(wrong.stderr).toContain("Deployment cancelled");
+      expect(wrong.stderr).toContain('"nope"');
+      expect(wranglerCalls(wrong)).toEqual([]);
+
+      const empty = runDeploy(["--only", "api"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "\n",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(empty.status).toBe(1);
+      expect(empty.stderr).toContain("Deployment cancelled");
+      expect(wranglerCalls(empty)).toEqual([]);
+
+      const eof = runDeploy(["--only", "api"], {
+        deploymentsJson: VALID_DEPLOYMENTS_JSON,
+        input: "",
+        env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      });
+      expect(eof.status).toBe(1);
+      expect(eof.stderr).toContain("<eof>");
+      expect(wranglerCalls(eof)).toEqual([]);
+    });
+  });
+
+  it("never prompts for dry-run or local-only modes even when a TTY is forced", () => {
+    const dryApi = runDeploy(["--only", "api", "--dry-run"], {
+      deploymentsJson: VALID_DEPLOYMENTS_JSON,
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+    });
+    expect(dryApi.status, dryApi.stderr).toBe(0);
+    expect(dryApi.stdout).not.toContain('Type "deploy" to continue');
+
+    const dryMigrate = runDeploy(["--migrate-only", "--dry-run"], {
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+    });
+    expect(dryMigrate.status, dryMigrate.stderr).toBe(0);
+    expect(dryMigrate.stdout).not.toContain('Type "deploy" to continue');
+
+    const local = runDeploy(["--migrate-only", "--local"], {
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+    });
+    expect(local.status, local.stderr).toBe(0);
+    expect(local.stdout).not.toContain('Type "deploy" to continue');
+
+    const dryFull = runDeploy(["--dry-run"], {
+      deploymentsJson: VALID_DEPLOYMENTS_JSON,
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+    });
+    expect(dryFull.status, dryFull.stderr).toBe(0);
+    expect(dryFull.stdout).not.toContain('Type "deploy" to continue');
+  });
+
+  it("refuses --bootstrap without --yes before any remote call", () => {
+    withRealD1Config(() => {
+      const result = runDeploy(
+        ["--only", "api", "--bootstrap", "--api-url", "http://127.0.0.1:9"],
+        { deploymentsJson: VALID_DEPLOYMENTS_JSON },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Refusing to deploy non-interactively");
+      expect(result.stdout).not.toContain('Type "deploy" to continue');
+      expect(wranglerCalls(result)).toEqual([]);
+    });
+  });
+
+  it("rejects invalid bootstrap combinations before the confirmation prompt", () => {
+    const result = runDeploy(["--bootstrap", "--migrate-only"], {
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+      input: "deploy\n",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain('Type "deploy" to continue');
+    expect(wranglerCalls(result)).toEqual([]);
+  });
+
+  it("documents --yes in help and never prompts for it", () => {
+    const result = runDeploy(["--help"], {
+      env: { SCALIUS_DEPLOY_CONFIRM_TTY: "1" },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("--yes");
+    expect(result.stdout).not.toContain('Type "deploy" to continue');
+    expect(wranglerCalls(result)).toEqual([]);
+  });
+});
+
+describe("confirmRemoteDeployment helper (unit)", () => {
+  const summary = "Confirm remote deployment operation:\n  Mode: test";
+
+  it("proceeds immediately when --yes is supplied", async () => {
+    const logs = [];
+    const confirmed = await confirmRemoteDeployment(summary, {
+      yes: true,
+      isTTY: false,
+      log: (line) => logs.push(line),
+      error: () => {},
+    });
+    expect(confirmed).toBe(true);
+    expect(logs.join("\n")).toContain("--yes supplied");
+  });
+
+  it("never reads input when --yes is supplied, even on a TTY", async () => {
+    const confirmed = await confirmRemoteDeployment(summary, {
+      yes: true,
+      isTTY: true,
+      readLine: () => {
+        throw new Error("readLine must not be called when --yes is supplied");
+      },
+      log: () => {},
+      error: () => {},
+    });
+    expect(confirmed).toBe(true);
+  });
+
+  it("refuses non-TTY execution without --yes", async () => {
+    const errors = [];
+    const confirmed = await confirmRemoteDeployment(summary, {
+      isTTY: false,
+      log: () => {},
+      error: (line) => errors.push(line),
+    });
+    expect(confirmed).toBe(false);
+    expect(errors.join("\n")).toContain("Refusing to deploy non-interactively");
+    expect(errors.join("\n")).toContain("--yes");
+  });
+
+  it("requires the exact deploy answer on a TTY", async () => {
+    const logs = [];
+    const confirmed = await confirmRemoteDeployment(summary, {
+      isTTY: true,
+      readLine: async () => "deploy",
+      log: (line) => logs.push(line),
+      error: () => {},
+    });
+    expect(confirmed).toBe(true);
+    const output = logs.join("\n");
+    expect(output).toContain(summary);
+    expect(output).toContain('Type "deploy" to continue');
+  });
+
+  it.each([
+    ["nope", '"nope"'],
+    ["", '""'],
+    [null, "<eof>"],
+    ["DEPLOY", '"DEPLOY"'],
+    [" deploy", '" deploy"'],
+    ["deploy ", '"deploy "'],
+  ])("cancels on TTY input %j", async (answer, shown) => {
+    const errors = [];
+    const confirmed = await confirmRemoteDeployment(summary, {
+      isTTY: true,
+      readLine: async () => answer,
+      log: () => {},
+      error: (line) => errors.push(line),
+    });
+    expect(confirmed).toBe(false);
+    expect(errors.join("\n")).toContain("Deployment cancelled");
+    expect(errors.join("\n")).toContain(shown);
+  });
+
+  it("defaults isTTY from SCALIUS_DEPLOY_CONFIRM_TTY and fails closed on EOF", async () => {
+    const previous = process.env.SCALIUS_DEPLOY_CONFIRM_TTY;
+    process.env.SCALIUS_DEPLOY_CONFIRM_TTY = "1";
+    try {
+      const errors = [];
+      const confirmed = await confirmRemoteDeployment(summary, {
+        readLine: async () => null,
+        log: () => {},
+        error: (line) => errors.push(line),
+      });
+      expect(confirmed).toBe(false);
+      // Must cancel on the interactive branch (EOF), not refuse as
+      // non-TTY: this pins that the env hatch enabled the prompt path.
+      expect(errors.join("\n")).toContain("Deployment cancelled");
+      expect(errors.join("\n")).toContain("<eof>");
+      expect(errors.join("\n")).not.toContain("Refusing to deploy non-interactively");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.SCALIUS_DEPLOY_CONFIRM_TTY;
+      } else {
+        process.env.SCALIUS_DEPLOY_CONFIRM_TTY = previous;
+      }
+    }
+  });
+
+  it("selects the interactive path from real stdin/stdout TTY defaults", async () => {
+    const previousHatch = process.env.SCALIUS_DEPLOY_CONFIRM_TTY;
+    delete process.env.SCALIUS_DEPLOY_CONFIRM_TTY;
+    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    const stdoutDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+    try {
+      Object.defineProperty(process.stdin, "isTTY", {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(process.stdout, "isTTY", {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+      const logs = [];
+      const errors = [];
+      const confirmed = await confirmRemoteDeployment(summary, {
+        readLine: async () => "deploy",
+        log: (line) => logs.push(line),
+        error: (line) => errors.push(line),
+      });
+      // No hatch: isTTY must come from the stdin/stdout defaults, which
+      // selects the interactive path; the exact 'deploy' answer confirms.
+      expect(confirmed).toBe(true);
+      expect(logs.join("\n")).toContain('Type "deploy" to continue');
+      expect(errors).toEqual([]);
+    } finally {
+      if (stdinDescriptor === undefined) {
+        delete process.stdin.isTTY;
+      } else {
+        Object.defineProperty(process.stdin, "isTTY", stdinDescriptor);
+      }
+      if (stdoutDescriptor === undefined) {
+        delete process.stdout.isTTY;
+      } else {
+        Object.defineProperty(process.stdout, "isTTY", stdoutDescriptor);
+      }
+      if (previousHatch === undefined) {
+        delete process.env.SCALIUS_DEPLOY_CONFIRM_TTY;
+      } else {
+        process.env.SCALIUS_DEPLOY_CONFIRM_TTY = previousHatch;
+      }
     }
   });
 });

@@ -48,6 +48,7 @@ import { execSync } from "child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { delimiter, dirname, join, resolve } from "path";
+import { createInterface } from "readline";
 import { fileURLToPath, pathToFileURL } from "url";
 import { getArgValue, resolvePnpmExecutable, shellQuote } from "./dev-local-utils.mjs";
 import { readLockfile } from "./plugin-build.mjs";
@@ -64,6 +65,7 @@ const local = args.includes("--local");
 const dryRun = args.includes("--dry-run");
 const healthOnly = args.includes("--health-only");
 const bootstrap = args.includes("--bootstrap");
+const yes = args.includes("--yes");
 const helpRequested = args.includes("--help") || args.includes("-h");
 const versionRequested = args.includes("--version");
 const wranglerConfigArgIndex = args.indexOf("--wrangler-config");
@@ -1353,6 +1355,57 @@ function checkDistSecrets(targets = deployTargets) {
   for (const { cmd, label } of getDistSecretCommands(targets)) run(cmd, label);
 }
 
+/**
+ * D6 deployment confirmation gate — called immediately before the first
+ * remote Wrangler command on every remote-mutating execution path:
+ * --only api/storefront, full deploy, remote --migrate-only, and
+ * --health-only (which always runs as an --only api deploy).
+ *
+ * - `--yes` (automation approval) proceeds without prompting.
+ * - Non-interactive without `--yes`: hard failure before any remote command.
+ * - Interactive (TTY): prints the operation summary and requires the operator
+ *   to type exactly `deploy`; wrong, empty, or cancelled input cancels and
+ *   the caller exits non-zero.
+ *
+ * Never called for --dry-run or --migrate-only --local (no remote mutation).
+ * The injectable isTTY/readLine mirror reportFirstAdminSetupKey's DI pattern;
+ * SCALIUS_DEPLOY_CONFIRM_TTY=1 is a test-only hatch that forces the
+ * interactive path (it can only turn a non-TTY refusal into a prompt — it
+ * never skips the exact-match check — and fails closed: empty stdin
+ * cancels); real-stdin TTY detection cannot be exercised without a pty, so
+ * tests use this hatch plus injected readLine.
+ */
+export async function confirmRemoteDeployment(operationSummary, {
+  yes = false,
+  isTTY = process.env.SCALIUS_DEPLOY_CONFIRM_TTY === "1"
+    || Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  readLine = () => new Promise((resolve) => {
+    const rl = createInterface({ input: process.stdin });
+    rl.once("line", (line) => { resolve(line); rl.close(); });
+    rl.once("close", () => resolve(null));
+  }),
+  log = console.log,
+  error = console.error,
+} = {}) {
+  if (yes) {
+    log("\n⚠ --yes supplied: proceeding without interactive confirmation.");
+    return true;
+  }
+  if (!isTTY) {
+    error("✗ Refusing to deploy non-interactively; pass --yes for automated deploys.");
+    return false;
+  }
+  log(`\n${operationSummary}`);
+  log('Type "deploy" to continue, or anything else to cancel: ');
+  const answer = await readLine();
+  if (answer !== "deploy") {
+    const shown = answer === null ? "<eof>" : JSON.stringify(answer);
+    error(`✗ Deployment cancelled: expected exactly "deploy", got ${shown}.`);
+    return false;
+  }
+  return true;
+}
+
 function printDeployHelp() {
   console.log(`Usage: node scripts/deploy.mjs [options]
 
@@ -1368,6 +1421,7 @@ Options:
   --wrangler-config <path>      Custom API Wrangler config (supported with --only api)
   --health-only                 Health-only verification (requires --wrangler-config)
   --bootstrap                   Initial API deploy: verify /health, defer /readyz until Platform setup (requires --api-url)
+  --yes                         Non-interactive deployment approval; skips the TTY confirmation prompt
   --database-provider <name>    Database provider (default: d1)
   --database-target-host <host> External database host (required for external providers)
   --api-url <origin>            Public API origin for verification
@@ -1567,6 +1621,20 @@ export async function main() {
       return;
     }
 
+    // D6 gate: remote migrations only — --migrate-only --local never prompts.
+    if (!local) {
+      const confirmed = await confirmRemoteDeployment(
+        [
+          "Confirm remote D1 migration deploy:",
+          `  Database: "${dbName}" (${target})`,
+          "  Mode: --migrate-only (remote)",
+          `  Plan: ${plan}`,
+        ].join("\n"),
+        { yes },
+      );
+      if (!confirmed) process.exit(1);
+    }
+
     try {
       const migrationTarget = dbName;
       runWithRetry(
@@ -1621,6 +1689,23 @@ export async function main() {
         return;
       }
 
+      // D6 gate: covers --only api/storefront and --health-only (health-only
+      // always runs as an --only api deploy, so it is gated here before any
+      // remote command, including the migrations-list read).
+      const confirmed = await confirmRemoteDeployment(
+        [
+          "Confirm remote deployment operation:",
+          `  Mode: ${healthOnly ? "--health-only (remote-mutating; lightened post-deploy verification)" : `--only ${requestedTarget}`}`,
+          `  API worker: ${config.name}`,
+          databaseProvider === "d1"
+            ? `  Database: ${dbName} (${config.d1_databases?.[0]?.database_id ?? "id unavailable"})`
+            : `  Database provider: ${databaseProvider}`,
+          `  Plan: ${plan}`,
+        ].join("\n"),
+        { yes },
+      );
+      if (!confirmed) process.exit(1);
+
       const migrationsApplied = requestedTarget === "api"
         ? prepareSelectedProviderSchema()
         : false;
@@ -1649,6 +1734,21 @@ export async function main() {
       console.log(`\n✓ Deploy dry run complete (${deployTargets.join(" + ")}).`);
       return;
     }
+
+    // D6 gate: full remote deploy — before migrations and deploys.
+    const confirmed = await confirmRemoteDeployment(
+      [
+        "Confirm remote deployment operation:",
+        "  Mode: full deploy (api + storefront)",
+        `  API worker: ${config.name}`,
+        databaseProvider === "d1"
+          ? `  Database: ${dbName} (${config.d1_databases?.[0]?.database_id ?? "id unavailable"})`
+          : `  Database provider: ${databaseProvider}`,
+        `  Plan: ${plan}`,
+      ].join("\n"),
+      { yes },
+    );
+    if (!confirmed) process.exit(1);
 
     // 3. D1 is upgraded locally by Wrangler. External authorities are upgraded
     // only by the frozen control-plane workflow; ordinary deploys prove they
