@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [cloudflare-only, mono-repo, main, development]
+    branches: [cloudflare-only, mono-repo, main, development, master]
   push:
-    branches: [cloudflare-only, mono-repo, main, development]
+    branches: [cloudflare-only, mono-repo, main, development, master]
   workflow_dispatch:
   # The whole private suite, sharded, and every rule's proof, PostgreSQL
   # included, once a week (and on demand above): a push runs only the tests
